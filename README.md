@@ -108,7 +108,7 @@ docker compose exec api vexora create-superadmin \
   --email admin@your.org --username admin --full-name "SOC Administrator"
 ```
 
-Open **http://<server>:3080**, sign in and enrol MFA.
+Open **http://[server]:3080**, sign in and enrol MFA.
 
 **Production checklist**
 - [ ] Put TLS in front of the gateway (or terminate TLS in it). Set `VEXORA_ENVIRONMENT=production` and `VEXORA_COOKIE_SECURE=true` in `.env`.
