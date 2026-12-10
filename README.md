@@ -90,6 +90,8 @@ The platform needs **no inbound access from Clarus-IT**. More detail: [docs/01-s
 
 ## Installation
 
+Step by step, with checks and troubleshooting: **[Quick install](docs/00-quick-install.md)**.
+
 ### Docker Compose (standard)
 
 ```bash
@@ -101,12 +103,12 @@ python3 infrastructure/scripts/generate_env.py
 # 2. Start everything (migrations and bundled content are applied automatically)
 docker compose up -d --build
 
-# 3. First administrator (prints a temporary password)
+# 3. First administrator (asks for the password: 12+ characters)
 docker compose exec api vexora create-superadmin \
   --email admin@your.org --username admin --full-name "SOC Administrator"
 ```
 
-Open **http://<server>:3080**, sign in, change the temporary password and enrol MFA.
+Open **http://<server>:3080**, sign in and enrol MFA.
 
 **Production checklist**
 - [ ] Put TLS in front of the gateway (or terminate TLS in it). Set `VEXORA_ENVIRONMENT=production` and `VEXORA_COOKIE_SECURE=true` in `.env`.
@@ -225,6 +227,7 @@ Report vulnerabilities privately to Clarus-IT; do not open public issues for the
 
 | Topic | Document |
 |---|---|
+| Quick install (Docker Compose, step by step) | [00](docs/00-quick-install.md) |
 | Architecture · repository · database · RBAC | [01](docs/01-system-architecture.md) · [02](docs/02-repository-structure.md) · [03](docs/03-database-erd.md) · [04](docs/04-rbac-permission-matrix.md) |
 | Design system · authentication | [05](docs/05-design-system.md) · [06](docs/06-authentication-authorization.md) |
 | Development environment · VS Code | [07](docs/07-development-environment.md) · [08](docs/08-vscode.md) |
