@@ -1,0 +1,229 @@
+# VEXORA AI-CARES CIT — development / lab / small-deployment profile.
+#
+#   python infrastructure/scripts/generate_env.py   # creates .env with random secrets
+#   docker compose up -d --build
+#   docker compose exec api vexora create-superadmin --email you@org.tld --username you --full-name "Your Name"
+#
+# Only the gateway (UI + API on one origin) is published on all interfaces. Data stores and the API bind to
+# 127.0.0.1 for local debugging; remove those port mappings on shared hosts.
+
+name: vexora
+
+x-api-env: &api-env
+  VEXORA_ENVIRONMENT: ${VEXORA_ENVIRONMENT:-development}
+  VEXORA_SECRET_KEY: ${VEXORA_SECRET_KEY:?set VEXORA_SECRET_KEY in .env}
+  VEXORA_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-vexora}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-vexora}
+  VEXORA_REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}@redis:6379/0
+  VEXORA_COOKIE_SECURE: ${VEXORA_COOKIE_SECURE:-false}
+  # Only the gateway (fixed address below) may supply X-Forwarded-For.
+  VEXORA_TRUSTED_PROXIES: '["172.30.10.10/32"]'
+  VEXORA_ENABLE_DOCS: ${VEXORA_ENABLE_DOCS:-false}
+  VEXORA_LOG_LEVEL: ${VEXORA_LOG_LEVEL:-INFO}
+  VEXORA_LOGIN_RATE_LIMIT_PER_IP: ${VEXORA_LOGIN_RATE_LIMIT_PER_IP:-100}
+  VEXORA_LOGIN_RATE_LIMIT_PER_ACCOUNT: ${VEXORA_LOGIN_RATE_LIMIT_PER_ACCOUNT:-10}
+  # Updates (docs/10-maintenance-and-updates.md): outbound HTTPS feed, shared updates dir.
+  VEXORA_UPDATE_FEED_URL: ${VEXORA_UPDATE_FEED_URL:-}
+  VEXORA_UPDATE_TRUSTED_KEYS: ${VEXORA_UPDATE_TRUSTED_KEYS:-}
+  VEXORA_UPDATES_DIR: /updates
+  # Code steps of skills are handed to the optional sandbox runner through this directory
+  # (docs/ai-skills.md). Without a running sandbox service such steps fail with a clear reason.
+  VEXORA_SANDBOX_DIR: /sandbox
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-vexora}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-vexora}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infrastructure/docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}", "--appendonly", "no", "--save", ""]
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+
+  migrate:
+    image: ${VEXORA_API_IMAGE:-vexora-api:dev}   # built by the api service
+    # Schema migrations, then sync permissions/system roles from the code registry.
+    command: ["sh", "-c", "alembic upgrade head && vexora sync-registry && vexora import-sigma-library"]
+    environment: *api-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build:
+      context: ./apps/api
+      additional_contexts: { repo: . }   # the VERSION file at the repository root
+      args: { VEXORA_VERSION: "${VEXORA_VERSION:-}" }
+    image: ${VEXORA_API_IMAGE:-vexora-api:dev}
+    restart: unless-stopped
+    environment: *api-env
+    volumes:
+      - updates:/updates
+      - sandbox:/sandbox
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3).status == 200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  # Orchestrator worker: scheduler + agent step execution (durable, PostgreSQL-leased).
+  worker:
+    image: ${VEXORA_API_IMAGE:-vexora-api:dev}   # built by the api service
+    restart: unless-stopped
+    command: ["vexora", "worker", "--concurrency", "${VEXORA_WORKER_CONCURRENCY:-4}"]
+    environment: *api-env
+    volumes:
+      - updates:/updates
+      - sandbox:/sandbox
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    stop_grace_period: 40s
+
+  # Sandbox runner for code steps of skills (opt-in:
+  # `docker compose --profile sandbox up -d sandbox`). It never gets the Docker socket,
+  # secrets, the database or a network: it only shares the `sandbox` volume (job files) with
+  # the api and worker. Set VEXORA_SANDBOX_RUNTIME=runsc to run it under gVisor
+  # (install gVisor and register the runtime in the Docker daemon first).
+  sandbox:
+    profiles: ["sandbox"]
+    image: ${VEXORA_API_IMAGE:-vexora-api:dev}   # built by the api service
+    command: ["vexora", "sandbox-runner", "--dir", "/sandbox"]
+    restart: unless-stopped
+    runtime: ${VEXORA_SANDBOX_RUNTIME:-runc}
+    network_mode: none
+    read_only: true
+    user: "10001:10001"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+    pids_limit: 64
+    mem_limit: 768m
+    memswap_limit: 768m
+    cpus: 1.0
+    ulimits:
+      core: 0
+      nofile: { soft: 256, hard: 256 }
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - sandbox:/sandbox
+
+  # Syslog receiver for firewalls / network security devices (opt-in:
+  # `docker compose --profile syslog up -d syslog`). It accepts messages only from the sender
+  # addresses of enabled connectors whose alert import is set to "Syslog", keeps threat events
+  # and stores them for the worker's next import. Ports: UDP/TCP 514 → 5514 in the container.
+  # For TLS (RFC 5425) mount a certificate and add:
+  #   command: [..., "--tls", "6514", "--tls-cert", "/certs/syslog.crt", "--tls-key", "/certs/syslog.key"]
+  syslog:
+    profiles: ["syslog"]
+    image: ${VEXORA_API_IMAGE:-vexora-api:dev}   # built by the api service
+    command: ["vexora", "syslog-receiver", "--udp", "5514", "--tcp", "5514"]
+    restart: unless-stopped
+    environment: *api-env
+    read_only: true
+    user: "10001:10001"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
+    mem_limit: 512m
+    ports:
+      - "${VEXORA_SYSLOG_BIND:-0.0.0.0}:${VEXORA_SYSLOG_PORT:-514}:5514/udp"
+      - "${VEXORA_SYSLOG_BIND:-0.0.0.0}:${VEXORA_SYSLOG_PORT:-514}:5514/tcp"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    build:
+      context: ./apps/web
+      args: { VEXORA_VERSION: "${VEXORA_VERSION:-}" }
+    image: ${VEXORA_WEB_IMAGE:-vexora-web:dev}
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+
+  # Updater agent (opt-in: `docker compose --profile updater up -d updater`).
+  # Installs signed releases: backup, migrate, switch, health check, automatic rollback.
+  # It is the only service with Docker access and has no network ports.
+  updater:
+    profiles: ["updater"]
+    build:
+      context: ./apps/updater
+      args: { VEXORA_VERSION: "${VEXORA_VERSION:-}" }
+    image: ${VEXORA_UPDATER_IMAGE:-vexora-updater:dev}
+    restart: unless-stopped
+    environment:
+      UPDATES_DIR: /updates
+      PROJECT_DIR: /project
+      KEYS_DIR: /project/apps/api/vexora/core/system/release_keys
+      VEXORA_UPDATE_TRUSTED_KEYS: ${VEXORA_UPDATE_TRUSTED_KEYS:-}
+      # Registry login of the host (`docker login ghcr.io` with a read-only token), read-only.
+      DOCKER_CONFIG: /registry-auth
+      DOCKER_HOST: unix:///var/run/docker.sock   # ignore any docker context in that config
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${VEXORA_REGISTRY_AUTH_DIR:-${HOME}/.docker}:/registry-auth:ro
+      - .:/project
+      - updates:/updates
+
+  # Single browser entry point. Routes /api -> api, everything else -> web, and
+  # overwrites X-Forwarded-For with the real peer address (see nginx.conf).
+  gateway:
+    image: nginxinc/nginx-unprivileged:1.27-alpine
+    restart: unless-stopped
+    volumes:
+      - ./infrastructure/docker/gateway/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - web
+      - api
+    ports:
+      - "${WEB_PORT:-3080}:8080"
+    networks:
+      default:
+        ipv4_address: 172.30.10.10
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.10.0/24
+
+volumes:
+  pgdata:
+  updates:
+  sandbox:   # job files between api/worker and the sandbox runner (no secrets)

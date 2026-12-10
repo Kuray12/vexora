@@ -1,0 +1,222 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "env: create root .env (docker secrets)",
+      "type": "shell",
+      "command": "python infrastructure/scripts/generate_env.py",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "env: create apps/api/.env (local run)",
+      "type": "shell",
+      "command": "python infrastructure/scripts/generate_env.py --local",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "setup: install backend deps",
+      "type": "shell",
+      "command": "uv sync",
+      "options": {
+        "cwd": "${workspaceFolder}/apps/api"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "setup: install web deps",
+      "type": "shell",
+      "command": "pnpm install",
+      "options": {
+        "cwd": "${workspaceFolder}/apps/web"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "setup: install all dependencies",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "dependsOn": [
+        "setup: install backend deps",
+        "setup: install web deps"
+      ],
+      "dependsOrder": "sequence"
+    },
+    {
+      "label": "infra: start postgres + redis (docker)",
+      "type": "shell",
+      "command": "docker compose up -d --wait postgres redis",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "infra: stop docker api/worker/web/gateway (free ports)",
+      "type": "shell",
+      "command": "docker compose stop api worker web gateway",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "infra: start full docker stack",
+      "type": "shell",
+      "command": "docker compose up -d --build",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "db: alembic upgrade",
+      "type": "shell",
+      "command": "uv run alembic upgrade head",
+      "options": {
+        "cwd": "${workspaceFolder}/apps/api"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "db: sync registry (permissions, roles, agents)",
+      "type": "shell",
+      "command": "uv run vexora sync-registry",
+      "options": {
+        "cwd": "${workspaceFolder}/apps/api"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "db: import content (Sigma, analytics, playbooks)",
+      "type": "shell",
+      "command": "uv run vexora import-sigma-library",
+      "options": {
+        "cwd": "${workspaceFolder}/apps/api"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "vexora: prepare (database + migrations)",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "dependsOn": [
+        "infra: start postgres + redis (docker)",
+        "db: alembic upgrade",
+        "db: sync registry (permissions, roles, agents)",
+        "db: import content (Sigma, analytics, playbooks)"
+      ],
+      "dependsOrder": "sequence"
+    },
+    {
+      "label": "user: create Super Admin",
+      "type": "shell",
+      "command": "uv run vexora create-superadmin --email ${input:email} --username ${input:username} --full-name \"${input:fullName}\"",
+      "options": {
+        "cwd": "${workspaceFolder}/apps/api"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "test: backend (pytest)",
+      "type": "shell",
+      "command": "uv run pytest -q -p no:cacheprovider",
+      "options": {
+        "cwd": "${workspaceFolder}/apps/api"
+      },
+      "problemMatcher": [],
+      "group": "test"
+    },
+    {
+      "label": "test: e2e (Playwright, needs running stack)",
+      "type": "shell",
+      "command": "pnpm exec playwright test",
+      "options": {
+        "cwd": "${workspaceFolder}/apps/web"
+      },
+      "problemMatcher": [],
+      "group": "test"
+    },
+    {
+      "label": "lint: backend (ruff)",
+      "type": "shell",
+      "command": "uv run ruff check vexora tests migrations",
+      "options": {
+        "cwd": "${workspaceFolder}/apps/api"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "lint: web (tsc + eslint)",
+      "type": "shell",
+      "command": "npx tsc --noEmit; npx eslint src e2e --max-warnings 0",
+      "options": {
+        "cwd": "${workspaceFolder}/apps/web"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "security: verify audit chain",
+      "type": "shell",
+      "command": "uv run vexora audit-verify",
+      "options": {
+        "cwd": "${workspaceFolder}/apps/api"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "security: re-encrypt (dry run)",
+      "type": "shell",
+      "command": "uv run vexora reencrypt --dry-run",
+      "options": {
+        "cwd": "${workspaceFolder}/apps/api"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "updater: start (docker)",
+      "type": "shell",
+      "command": "docker compose --profile updater up -d updater",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "test: updater agent",
+      "type": "shell",
+      "command": "uv run pytest -q -p no:cacheprovider ../updater/tests",
+      "options": {
+        "cwd": "${workspaceFolder}/apps/api"
+      },
+      "group": "test",
+      "problemMatcher": []
+    }
+  ],
+  "inputs": [
+    {
+      "id": "email",
+      "type": "promptString",
+      "description": "Super Admin e-mail"
+    },
+    {
+      "id": "username",
+      "type": "promptString",
+      "description": "Super Admin username"
+    },
+    {
+      "id": "fullName",
+      "type": "promptString",
+      "description": "Super Admin full name"
+    }
+  ]
+}

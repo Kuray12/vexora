@@ -1,0 +1,283 @@
+{{- $root := . -}}
+# ------------------------------------------------------------------ API
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "vexora.fullname" . }}-api
+  labels:
+    {{- include "vexora.labels" . | nindent 4 }}
+    app.kubernetes.io/component: api
+spec:
+  {{- if not .Values.api.autoscaling.enabled }}
+  replicas: {{ .Values.api.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "vexora.selector" (dict "root" . "component" "api") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "vexora.selector" (dict "root" . "component" "api") | nindent 8 }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext: {{ toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: api
+          image: {{ include "vexora.apiImage" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext: {{ toYaml .Values.securityContext | nindent 12 }}
+          env: {{ include "vexora.apiEnv" . | nindent 12 }}
+          ports:
+            - { name: http, containerPort: 8000 }
+          readinessProbe:
+            httpGet: { path: /health/ready, port: http }
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: { path: /health/live, port: http }
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources: {{ toYaml .Values.api.resources | nindent 12 }}
+          {{- include "vexora.sandboxMount" . | nindent 10 }}
+      {{- include "vexora.sandboxVolume" . | nindent 6 }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity: {{ toYaml . | nindent 8 }}
+      {{- end }}
+---
+# ------------------------------------------------------------------ worker
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "vexora.fullname" . }}-worker
+  labels:
+    {{- include "vexora.labels" . | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  replicas: {{ .Values.worker.replicas }}
+  selector:
+    matchLabels:
+      {{- include "vexora.selector" (dict "root" . "component" "worker") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "vexora.selector" (dict "root" . "component" "worker") | nindent 8 }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext: {{ toYaml .Values.podSecurityContext | nindent 8 }}
+      terminationGracePeriodSeconds: 45
+      containers:
+        - name: worker
+          image: {{ include "vexora.apiImage" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["vexora", "worker", "--concurrency", {{ .Values.config.workerConcurrency | quote }}]
+          securityContext: {{ toYaml .Values.securityContext | nindent 12 }}
+          env: {{ include "vexora.apiEnv" . | nindent 12 }}
+          resources: {{ toYaml .Values.worker.resources | nindent 12 }}
+          {{- include "vexora.sandboxMount" . | nindent 10 }}
+      {{- include "vexora.sandboxVolume" . | nindent 6 }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{ toYaml . | nindent 8 }}
+      {{- end }}
+---
+# ------------------------------------------------------------------ web
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "vexora.fullname" . }}-web
+  labels:
+    {{- include "vexora.labels" . | nindent 4 }}
+    app.kubernetes.io/component: web
+spec:
+  {{- if not .Values.web.autoscaling.enabled }}
+  replicas: {{ .Values.web.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "vexora.selector" (dict "root" . "component" "web") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "vexora.selector" (dict "root" . "component" "web") | nindent 8 }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext: {{ toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: web
+          image: {{ .Values.image.web.repository }}:{{ .Values.image.web.tag }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext: {{ toYaml .Values.securityContext | nindent 12 }}
+          ports:
+            - { name: http, containerPort: 3000 }
+          readinessProbe:
+            httpGet: { path: /login, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /login, port: http }
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources: {{ toYaml .Values.web.resources | nindent 12 }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{ toYaml . | nindent 8 }}
+      {{- end }}
+{{- range $c := list "api" "web" }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "vexora.fullname" $root }}-{{ $c }}
+  labels:
+    {{- include "vexora.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ $c }}
+spec:
+  selector:
+    {{- include "vexora.selector" (dict "root" $root "component" $c) | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ if eq $c "api" }}8000{{ else }}3000{{ end }}
+      targetPort: http
+{{- end }}
+{{- if .Values.sandbox.enabled }}
+{{- if not .Values.sandbox.existingClaim }}
+{{- fail "sandbox.enabled needs sandbox.existingClaim: a ReadWriteMany PVC shared by the api, worker and sandbox pods" }}
+{{- end }}
+---
+# ------------------------------------------------------------------ sandbox runner
+# Executes code steps of skills. No service account token, no Service, no network
+# (NetworkPolicy in extras.yaml), read-only root file system, no capabilities, non-root.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "vexora.fullname" . }}-sandbox
+  labels:
+    {{- include "vexora.labels" . | nindent 4 }}
+    app.kubernetes.io/component: sandbox
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "vexora.selector" (dict "root" . "component" "sandbox") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "vexora.selector" (dict "root" . "component" "sandbox") | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- with .Values.sandbox.runtimeClassName }}
+      runtimeClassName: {{ . }}
+      {{- end }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext: {{ toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: sandbox
+          image: {{ include "vexora.apiImage" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["vexora", "sandbox-runner", "--dir", "/sandbox"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities: { drop: [ALL] }
+          env:
+            - { name: PYTHONDONTWRITEBYTECODE, value: "1" }
+          resources: {{ toYaml .Values.sandbox.resources | nindent 12 }}
+          volumeMounts:
+            - { name: sandbox, mountPath: /sandbox }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: sandbox
+          persistentVolumeClaim: { claimName: {{ .Values.sandbox.existingClaim }} }
+        - name: tmp
+          emptyDir: { medium: Memory, sizeLimit: 64Mi }
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{ toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}
+{{- if .Values.syslog.enabled }}
+---
+# ------------------------------------------------------------------ syslog receiver
+# Firewalls send syslog here. The Service keeps the client source address
+# (externalTrafficPolicy: Local): the receiver assigns messages to connectors by sender IP.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "vexora.fullname" . }}-syslog
+  labels:
+    {{- include "vexora.labels" . | nindent 4 }}
+    app.kubernetes.io/component: syslog
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "vexora.selector" (dict "root" . "component" "syslog") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "vexora.selector" (dict "root" . "component" "syslog") | nindent 8 }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext: {{ toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: syslog
+          image: {{ include "vexora.apiImage" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["vexora", "syslog-receiver", "--udp", "5514", "--tcp", "5514"]
+          securityContext: {{ toYaml .Values.securityContext | nindent 12 }}
+          env: {{ include "vexora.apiEnv" . | nindent 12 }}
+          ports:
+            - { name: syslog-udp, containerPort: 5514, protocol: UDP }
+            - { name: syslog-tcp, containerPort: 5514, protocol: TCP }
+          resources: {{ toYaml .Values.syslog.resources | nindent 12 }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{ toYaml . | nindent 8 }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "vexora.fullname" . }}-syslog
+  labels:
+    {{- include "vexora.labels" . | nindent 4 }}
+    app.kubernetes.io/component: syslog
+  {{- with .Values.syslog.service.annotations }}
+  annotations: {{ toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.syslog.service.type }}
+  {{- if ne .Values.syslog.service.type "ClusterIP" }}
+  externalTrafficPolicy: Local
+  {{- end }}
+  selector:
+    {{- include "vexora.selector" (dict "root" . "component" "syslog") | nindent 4 }}
+  ports:
+    - { name: syslog-udp, port: {{ .Values.syslog.service.port }}, targetPort: 5514, protocol: UDP }
+    - { name: syslog-tcp, port: {{ .Values.syslog.service.port }}, targetPort: 5514, protocol: TCP }
+{{- end }}

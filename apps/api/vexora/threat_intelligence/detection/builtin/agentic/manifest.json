@@ -1,0 +1,20 @@
+{
+  "key": "agentic",
+  "name": "ThreatDefence Agentic Attack Detections",
+  "short": "Agentic attacks",
+  "release": "2.15.1-b82d006",
+  "file": "agentic_attack_detections_sigma-b82d006.zip",
+  "sha256": "a7c65495e4bc89206d3196d84c9da24184791834f2998de5ff09a30758a0d420",
+  "source": "https://github.com/ThreatDefence/agentic-attack-detections",
+  "rule_url": "https://github.com/ThreatDefence/agentic-attack-detections/blob/{commit}/{path}",
+  "license": "MIT License",
+  "license_url": "https://github.com/ThreatDefence/agentic-attack-detections/blob/main/LICENSE",
+  "license_file": "LICENSE",
+  "commit": "b82d006120895ca3d144436abde925d5ae191114",
+  "includes": [
+    "frameworks/*/sigma",
+    "behaviors/sigma",
+    "general/sigma"
+  ],
+  "spdx": "MIT"
+}

@@ -1,0 +1,101 @@
+# Weekly: refresh the bundled ThreatDefence Agentic Attack Detections Sigma pack and open a
+# pull request when upstream changed. Nothing is merged automatically: review the rules added,
+# removed and changed (listed in the PR) like any other change.
+#
+# Pull requests opened with GITHUB_TOKEN do not start the ci workflow (GitHub rule). This job
+# therefore runs the Sigma library tests itself; to run the full CI as well, close and reopen
+# the PR, or store a fine-grained token as the RULES_PR_TOKEN secret (contents + pull requests).
+name: detection-rules
+on:
+  schedule:
+    - cron: "17 2 * * 1"  # Monday 02:17 UTC
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Upstream branch, tag or commit"
+        default: main
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: detection-rules
+  cancel-in-progress: false
+
+jobs:
+  agentic:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17
+        env: { POSTGRES_USER: vexora, POSTGRES_PASSWORD: ci-only-password, POSTGRES_DB: vexora_test }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U vexora" --health-interval 5s --health-retries 20
+    env:
+      VEXORA_TEST_DATABASE_URL: postgresql+asyncpg://vexora:ci-only-password@127.0.0.1:5432/vexora_test
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_TOKEN: ${{ secrets.RULES_PR_TOKEN || secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+
+      - name: Refresh the pack
+        id: update
+        run: |
+          python release/update_agentic_rules.py --ref "${{ inputs.ref || 'main' }}" | tee update.log
+          release=$(python -c "import json;print(json.load(open('apps/api/vexora/threat_intelligence/detection/builtin/agentic/manifest.json'))['release'])")
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          if git diff --quiet && [ -z "$(git ls-files --others --exclude-standard)" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Skip if a pull request for this release exists
+        id: existing
+        if: steps.update.outputs.changed == 'true'
+        run: |
+          branch="rules/agentic-${{ steps.update.outputs.release }}"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: astral-sh/setup-uv@v6
+        if: steps.update.outputs.changed == 'true' && steps.existing.outputs.exists != 'true'
+        with: { version: "0.12.15" }
+
+      - name: Sigma library tests
+        if: steps.update.outputs.changed == 'true' && steps.existing.outputs.exists != 'true'
+        working-directory: apps/api
+        run: |
+          uv sync --frozen
+          uv run ruff check ../../release
+          uv run pytest -q -p no:cacheprovider tests/test_sigma_library.py
+
+      - name: Open the pull request
+        if: steps.update.outputs.changed == 'true' && steps.existing.outputs.exists != 'true'
+        run: |
+          branch="${{ steps.existing.outputs.branch }}"
+          release="${{ steps.update.outputs.release }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add apps/api/vexora/threat_intelligence/detection/builtin/agentic
+          git commit -m "Detection: ThreatDefence agentic attack rules $release"
+          git push origin "$branch"
+          {
+            echo "Automated refresh of the bundled ThreatDefence Agentic Attack Detections Sigma pack to \`$release\`."
+            echo
+            echo "Review the rule changes below, add a CHANGELOG line, then merge. Installations import the new"
+            echo "rules at their next upgrade (\`vexora import-sigma-library\`; enable state is kept, rules removed"
+            echo "upstream are disabled and marked)."
+            echo
+            echo '```'
+            cat update.log
+            echo '```'
+          } > body.md
+          gh pr create --head "$branch" --title "Detection: agentic attack rules $release" --body-file body.md

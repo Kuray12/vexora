@@ -1,0 +1,209 @@
+"use client"
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { Loader2 } from "lucide-react"
+import { useState, type FormEvent } from "react"
+import { toast } from "sonner"
+
+import { Field } from "@/components/auth/form-bits"
+import { ConfirmDialog } from "@/components/common/confirm-dialog"
+import { PageHeader } from "@/components/layout/page-header"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Panel } from "@/components/ui/panel"
+import { ErrorState, LoadingState } from "@/components/ui/states"
+import { Switch } from "@/components/ui/switch"
+import { api } from "@/lib/api"
+import { ME_KEY, useAuth } from "@/lib/auth"
+import { toastError } from "@/lib/hooks"
+import type { PlatformSettings, Providers, RetentionSettings, SecuritySettings } from "@/lib/types"
+
+const SECURITY_FIELDS: { key: keyof SecuritySettings; label: string; unit: string; min: number; max: number; hint: string }[] = [
+  { key: "session_idle_minutes", label: "Idle session timeout", unit: "minutes", min: 5, max: 1440, hint: "Sessions without activity expire after this period." },
+  { key: "session_absolute_hours", label: "Maximum session lifetime", unit: "hours", min: 1, max: 72, hint: "Absolute lifetime without “Remember me”." },
+  { key: "remember_me_days", label: "“Remember me” lifetime", unit: "days", min: 1, max: 30, hint: "Idle timeout still applies." },
+  { key: "lockout_threshold", label: "Lockout threshold", unit: "failed attempts", min: 3, max: 20, hint: "Consecutive failures before the account locks." },
+  { key: "lockout_minutes", label: "Lockout duration", unit: "minutes", min: 1, max: 1440, hint: "Administrators can unlock earlier." },
+  { key: "password_min_length", label: "Minimum password length", unit: "characters", min: 12, max: 128, hint: "Applies to new passwords." },
+]
+
+export function SettingsView() {
+  const q = useQuery({ queryKey: ["settings"], queryFn: () => api<PlatformSettings>("/settings") })
+  if (q.isError) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />
+  if (q.isPending) return <LoadingState />
+  // Keyed by the stored values so the form re-initialises after each save.
+  return <SettingsForm key={JSON.stringify(q.data)} data={q.data} />
+}
+
+function SettingsForm({ data }: { data: PlatformSettings }) {
+  const { can } = useAuth()
+  const editable = can("settings.manage")
+  const qc = useQueryClient()
+
+  const [orgName, setOrgName] = useState(data.organization.name)
+  const [sec, setSec] = useState<SecuritySettings>(data.security)
+  const [confirmMfa, setConfirmMfa] = useState(false)
+
+  const save = useMutation({
+    mutationFn: (body: object) => api<PlatformSettings>("/settings", { method: "PATCH", body }),
+    onSuccess: (s) => {
+      qc.setQueryData(["settings"], s)
+      void qc.invalidateQueries({ queryKey: ME_KEY })
+      toast.success("Settings saved")
+    },
+    onError: (e) => toastError(e),
+  })
+
+  const secDirty = SECURITY_FIELDS.some((f) => sec[f.key] !== data.security[f.key])
+
+  function saveSecurity(e: FormEvent) {
+    e.preventDefault()
+    const patch: Partial<SecuritySettings> = {}
+    for (const f of SECURITY_FIELDS) {
+      if (sec[f.key] !== data.security[f.key]) (patch as Record<string, unknown>)[f.key] = sec[f.key]
+    }
+    save.mutate({ security: patch })
+  }
+
+  return (
+    <>
+      <PageHeader
+        title="General Settings"
+        description={editable ? "Changes take effect immediately and are recorded in the audit log with before/after values." : "You have read-only access to these settings."}
+      />
+      <div className="grid gap-5 xl:grid-cols-2">
+        <Panel title="Organisation" description="This installation serves a single organisation">
+          <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); save.mutate({ organization: { name: orgName } }) }}>
+            <Field id="org-name" label="Organisation name" hint="Shown in the navigation and on reports.">
+              <Input id="org-name" maxLength={200} value={orgName} disabled={!editable} onChange={(e) => setOrgName(e.target.value)} />
+            </Field>
+            {editable && (
+              <Button type="submit" className="self-end" disabled={save.isPending || orgName === data.organization.name}>
+                {save.isPending && <Loader2 className="size-4 animate-spin" />} Save
+              </Button>
+            )}
+          </form>
+        </Panel>
+
+        <Panel title="Multi-factor authentication">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <p className="text-[13px] font-medium">Require MFA for all users</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Users without an enrolled authenticator must enrol before they can use the platform.
+              </p>
+            </div>
+            <Switch checked={sec.mfa_required} disabled={!editable || save.isPending} aria-label="Require MFA for all users"
+              onCheckedChange={(v) => (v ? setConfirmMfa(true) : save.mutate({ security: { mfa_required: false } }))} />
+          </div>
+        </Panel>
+
+        <PasswordResetPanel enabled={sec.self_service_password_reset} editable={editable} saving={save.isPending}
+          onChange={(v) => save.mutate({ security: { self_service_password_reset: v } })} />
+
+        <RetentionPanel data={data} editable={editable} onSave={(r) => save.mutate({ retention: r })} saving={save.isPending} />
+
+        <Panel title="Sessions & sign-in policy" className="xl:col-span-2">
+          <form onSubmit={saveSecurity} className="flex flex-col gap-4">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {SECURITY_FIELDS.map((f) => (
+                <Field key={f.key} id={`sec-${f.key}`} label={`${f.label} (${f.unit})`} hint={`${f.hint} Range ${f.min}–${f.max}.`}>
+                  <Input id={`sec-${f.key}`} type="number" min={f.min} max={f.max} required disabled={!editable}
+                    value={String(sec[f.key])}
+                    onChange={(e) => setSec({ ...sec, [f.key]: e.target.value === "" ? 0 : Number(e.target.value) })} />
+                </Field>
+              ))}
+            </div>
+            {editable && (
+              <div className="flex justify-end gap-2">
+                <Button type="button" variant="outline" disabled={!secDirty || save.isPending} onClick={() => setSec(data.security)}>Discard</Button>
+                <Button type="submit" disabled={!secDirty || save.isPending}>
+                  {save.isPending && <Loader2 className="size-4 animate-spin" />} Save policy
+                </Button>
+              </div>
+            )}
+          </form>
+        </Panel>
+      </div>
+
+      <ConfirmDialog
+        open={confirmMfa}
+        onOpenChange={setConfirmMfa}
+        title="Require MFA for all users?"
+        description="Every user without an authenticator, including you if you have not enrolled, will be asked to enrol at their next request before continuing."
+        confirmLabel="Require MFA"
+        onConfirm={async () => { await save.mutateAsync({ security: { mfa_required: true } }) }}
+      />
+    </>
+  )
+}
+
+const RETENTION_FIELDS: { key: keyof RetentionSettings; label: string; min: number; hint: string }[] = [
+  { key: "audit_days", label: "Audit log", min: 90, hint: "The hash chain stays verifiable after purging. Minimum 90 days, also enforced by the database." },
+  { key: "closed_alert_days", label: "Resolved / false-positive alerts", min: 30, hint: "Alerts linked to an investigation, incident or response action are always kept." },
+  { key: "copilot_days", label: "AI Copilot conversations", min: 7, hint: "Measured from the last message." },
+  { key: "hunt_run_days", label: "Threat hunting results", min: 7, hint: "Saved hunts are kept; only past run results are removed." },
+]
+
+function PasswordResetPanel({ enabled, editable, saving, onChange }: {
+  enabled: boolean
+  editable: boolean
+  saving: boolean
+  onChange: (v: boolean) => void
+}) {
+  // the sign-in page offers it only when the mail channel and public URL are configured too
+  const providers = useQuery({ queryKey: ["auth", "providers"], queryFn: () => api<Providers>("/auth/providers") })
+  const missing = enabled && providers.data && !providers.data.self_service_password_reset
+  return (
+    <Panel title="Self-service password reset">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <p className="text-[13px] font-medium">Allow password reset by e-mail</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Local accounts can request a single-use link (valid 30 minutes) on the sign-in page.
+            MFA still applies at the next sign-in. SSO accounts reset at their identity provider.
+          </p>
+          {missing && (
+            <p className="mt-2 text-xs text-sev-medium" data-testid="reset-missing">
+              Not offered yet: it needs an enabled e-mail channel and the public URL in
+              Integrations → Notifications.
+            </p>
+          )}
+        </div>
+        <Switch checked={enabled} disabled={!editable || saving} aria-label="Allow password reset by e-mail"
+          onCheckedChange={onChange} />
+      </div>
+    </Panel>
+  )
+}
+
+function RetentionPanel({ data, editable, onSave, saving }: { data: PlatformSettings; editable: boolean; onSave: (r: Partial<RetentionSettings>) => void; saving: boolean }) {
+  const [ret, setRet] = useState<RetentionSettings>(data.retention)
+  const dirty = RETENTION_FIELDS.some((f) => ret[f.key] !== data.retention[f.key])
+  return (
+    <Panel title="Data retention" className="xl:col-span-2" description="Days to keep; 0 keeps forever. The worker applies these once a day and records every purge in the audit log. Incident evidence is immutable and never purged.">
+      <form className="flex flex-col gap-4" data-testid="retention" onSubmit={(e) => {
+        e.preventDefault()
+        const patch: Partial<RetentionSettings> = {}
+        for (const f of RETENTION_FIELDS) if (ret[f.key] !== data.retention[f.key]) patch[f.key] = ret[f.key]
+        onSave(patch)
+      }}>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {RETENTION_FIELDS.map((f) => (
+            <Field key={f.key} id={`ret-${f.key}`} label={`${f.label} (days)`} hint={`${f.hint} 0 or ${f.min}–3650.`}>
+              <Input id={`ret-${f.key}`} type="number" min={0} max={3650} disabled={!editable} value={String(ret[f.key])}
+                onChange={(e) => setRet({ ...ret, [f.key]: e.target.value === "" ? 0 : Number(e.target.value) })} />
+            </Field>
+          ))}
+        </div>
+        {editable && (
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" disabled={!dirty || saving} onClick={() => setRet(data.retention)}>Discard</Button>
+            <Button type="submit" disabled={!dirty || saving}>Save retention</Button>
+          </div>
+        )}
+      </form>
+    </Panel>
+  )
+}
+

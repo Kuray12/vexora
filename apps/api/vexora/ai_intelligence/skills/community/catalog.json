@@ -1,0 +1,2162 @@
+{
+  "curated": "2026-11-24",
+  "skills": [
+    {
+      "id": "jaskaranhundal.incident-classification",
+      "file": "skills/jaskaranhundal.incident-classification.SKILL.md",
+      "sha256": "267339d849b535f91a43a58c1468529828d445f4e236d97dfc193d322d96ff80",
+      "repo": "jaskaranhundal/usap-skills",
+      "commit": "1e0c636ac5c20334bfdb2cb648fe764afb2f7fdb",
+      "path": "response/incident-classification/SKILL.md",
+      "url": "https://github.com/jaskaranhundal/usap-skills/blob/1e0c636ac5c20334bfdb2cb648fe764afb2f7fdb/response/incident-classification/SKILL.md",
+      "license": "MIT (per skill front matter); repository: Apache-2.0",
+      "license_file": "licenses/jaskaranhundal__usap-skills__LICENSE",
+      "roles": [
+        "soc_l1"
+      ],
+      "agents": [
+        "triage_analyst"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "ti.lookup",
+        "alerts.search",
+        "entity.profile"
+      ],
+      "copilot_agents": [
+        "triage"
+      ],
+      "default": true,
+      "category": "SOC triage"
+    },
+    {
+      "id": "meltedinhex.enriching-iocs-with-threat-intel-sources",
+      "file": "skills/meltedinhex.enriching-iocs-with-threat-intel-sources.SKILL.md",
+      "sha256": "327a3c2b9c09f50785851f180fc7529d769440f10760de8489966fc04bb19391",
+      "repo": "meltedinhex/analyst-ai-pack",
+      "commit": "da7600a745bb4c3b487ab775b681c04e71e973d4",
+      "path": "skills/enriching-iocs-with-threat-intel-sources/SKILL.md",
+      "url": "https://github.com/meltedinhex/analyst-ai-pack/blob/da7600a745bb4c3b487ab775b681c04e71e973d4/skills/enriching-iocs-with-threat-intel-sources/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/meltedinhex__analyst-ai-pack__LICENSE",
+      "roles": [
+        "soc_l1",
+        "threat_intel"
+      ],
+      "agents": [
+        "triage_analyst",
+        "threat_intel_analyst"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "ti.lookup",
+        "alerts.search"
+      ],
+      "copilot_agents": [
+        "triage",
+        "intel"
+      ],
+      "default": true,
+      "category": "Threat intelligence"
+    },
+    {
+      "id": "mukul975.analyzing-email-headers-for-phishing-investigation",
+      "file": "skills/mukul975.analyzing-email-headers-for-phishing-investigation.SKILL.md",
+      "sha256": "5c143991bf9d90a26eca24de4ce85735620d368bd11722ee024fe6384ed6eb64",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/analyzing-email-headers-for-phishing-investigation/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/analyzing-email-headers-for-phishing-investigation/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "soc_l1",
+        "soc_l2"
+      ],
+      "agents": [
+        "triage_analyst",
+        "investigation_analyst"
+      ],
+      "categories": [
+        "application",
+        "other"
+      ],
+      "evidence_tools": [
+        "ti.lookup",
+        "alerts.search"
+      ],
+      "copilot_agents": [
+        "triage",
+        "investigator"
+      ],
+      "default": true,
+      "category": "Phishing & email"
+    },
+    {
+      "id": "briiirussell.incident-triage",
+      "file": "skills/briiirussell.incident-triage.SKILL.md",
+      "sha256": "3b4a3db4b29c01a73a4507205d6a4cf11f5aa2d0754766d192412e14ecfc2143",
+      "repo": "briiirussell/cybersecurity-skills",
+      "commit": "b19875422c1388db8c14d91ba7c1f8343e98c48b",
+      "path": "skills/incident-triage/SKILL.md",
+      "url": "https://github.com/briiirussell/cybersecurity-skills/blob/b19875422c1388db8c14d91ba7c1f8343e98c48b/skills/incident-triage/SKILL.md",
+      "license": "MIT",
+      "license_file": "licenses/briiirussell__cybersecurity-skills__LICENSE",
+      "roles": [
+        "soc_l2",
+        "soc_l3"
+      ],
+      "agents": [
+        "investigation_analyst",
+        "incident_responder"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "ti.lookup",
+        "alerts.search",
+        "entity.profile",
+        "vulns.asset"
+      ],
+      "copilot_agents": [
+        "investigator",
+        "responder"
+      ],
+      "default": true,
+      "category": "Incident response"
+    },
+    {
+      "id": "meltedinhex.hunting-anomalous-authentication-patterns",
+      "file": "skills/meltedinhex.hunting-anomalous-authentication-patterns.SKILL.md",
+      "sha256": "c625823186ccb9daf1e1bb7782c1b3ca52bb98c4b7cf307a071c5bc56dcd7bc9",
+      "repo": "meltedinhex/analyst-ai-pack",
+      "commit": "da7600a745bb4c3b487ab775b681c04e71e973d4",
+      "path": "skills/hunting-anomalous-authentication-patterns/SKILL.md",
+      "url": "https://github.com/meltedinhex/analyst-ai-pack/blob/da7600a745bb4c3b487ab775b681c04e71e973d4/skills/hunting-anomalous-authentication-patterns/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/meltedinhex__analyst-ai-pack__LICENSE",
+      "roles": [
+        "soc_l2",
+        "threat_hunter"
+      ],
+      "agents": [
+        "investigation_analyst",
+        "threat_hunter"
+      ],
+      "categories": [
+        "authentication"
+      ],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile"
+      ],
+      "copilot_agents": [
+        "investigator",
+        "hunter"
+      ],
+      "default": true,
+      "category": "Identity & access"
+    },
+    {
+      "id": "mukul975.analyzing-web-server-logs-for-intrusion",
+      "file": "skills/mukul975.analyzing-web-server-logs-for-intrusion.SKILL.md",
+      "sha256": "c38e659c6294024622a52a0d6c5170742c636690bf1de42f26b0e479c0215ca6",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/analyzing-web-server-logs-for-intrusion/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/analyzing-web-server-logs-for-intrusion/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "soc_l2"
+      ],
+      "agents": [
+        "investigation_analyst"
+      ],
+      "categories": [
+        "application",
+        "network"
+      ],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile"
+      ],
+      "copilot_agents": [
+        "investigator"
+      ],
+      "default": true,
+      "category": "Network & C2"
+    },
+    {
+      "id": "briiirussell.threat-hunting",
+      "file": "skills/briiirussell.threat-hunting.SKILL.md",
+      "sha256": "948df8bff0bb0e9c66e0f4b982d5cf7efe6127110e4a21f5f754636586537615",
+      "repo": "briiirussell/cybersecurity-skills",
+      "commit": "b19875422c1388db8c14d91ba7c1f8343e98c48b",
+      "path": "skills/threat-hunting/SKILL.md",
+      "url": "https://github.com/briiirussell/cybersecurity-skills/blob/b19875422c1388db8c14d91ba7c1f8343e98c48b/skills/threat-hunting/SKILL.md",
+      "license": "MIT",
+      "license_file": "licenses/briiirussell__cybersecurity-skills__LICENSE",
+      "roles": [
+        "threat_hunter",
+        "soc_l3"
+      ],
+      "agents": [
+        "threat_hunter"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "siem.find_value"
+      ],
+      "copilot_agents": [
+        "hunter"
+      ],
+      "default": true,
+      "category": "Threat hunting"
+    },
+    {
+      "id": "meltedinhex.building-a-threat-hunt-hypothesis",
+      "file": "skills/meltedinhex.building-a-threat-hunt-hypothesis.SKILL.md",
+      "sha256": "51925ee94803a78cb5ad98c0a6ca56c43067a5c22efb10ffc16af26fb850e2a8",
+      "repo": "meltedinhex/analyst-ai-pack",
+      "commit": "da7600a745bb4c3b487ab775b681c04e71e973d4",
+      "path": "skills/building-a-threat-hunt-hypothesis/SKILL.md",
+      "url": "https://github.com/meltedinhex/analyst-ai-pack/blob/da7600a745bb4c3b487ab775b681c04e71e973d4/skills/building-a-threat-hunt-hypothesis/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/meltedinhex__analyst-ai-pack__LICENSE",
+      "roles": [
+        "threat_hunter"
+      ],
+      "agents": [
+        "threat_hunter"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search"
+      ],
+      "copilot_agents": [
+        "hunter"
+      ],
+      "default": true,
+      "category": "Threat hunting"
+    },
+    {
+      "id": "meltedinhex.hunting-c2-beaconing-with-frequency-analysis",
+      "file": "skills/meltedinhex.hunting-c2-beaconing-with-frequency-analysis.SKILL.md",
+      "sha256": "affefba8b85f1a20c5dcea8c1f7f2402579c69f64bfa131d4016c993aecee437",
+      "repo": "meltedinhex/analyst-ai-pack",
+      "commit": "da7600a745bb4c3b487ab775b681c04e71e973d4",
+      "path": "skills/hunting-c2-beaconing-with-frequency-analysis/SKILL.md",
+      "url": "https://github.com/meltedinhex/analyst-ai-pack/blob/da7600a745bb4c3b487ab775b681c04e71e973d4/skills/hunting-c2-beaconing-with-frequency-analysis/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/meltedinhex__analyst-ai-pack__LICENSE",
+      "roles": [
+        "threat_hunter"
+      ],
+      "agents": [
+        "threat_hunter",
+        "investigation_analyst"
+      ],
+      "categories": [
+        "network"
+      ],
+      "evidence_tools": [
+        "alerts.search",
+        "ti.lookup"
+      ],
+      "copilot_agents": [
+        "hunter",
+        "investigator"
+      ],
+      "default": true,
+      "category": "Network & C2"
+    },
+    {
+      "id": "meltedinhex.hunting-ransomware-precursor-behavior",
+      "file": "skills/meltedinhex.hunting-ransomware-precursor-behavior.SKILL.md",
+      "sha256": "b221dcf86f05695770507b27344f38bd3b481aacc9ccebeb621198aeb2cb3365",
+      "repo": "meltedinhex/analyst-ai-pack",
+      "commit": "da7600a745bb4c3b487ab775b681c04e71e973d4",
+      "path": "skills/hunting-ransomware-precursor-behavior/SKILL.md",
+      "url": "https://github.com/meltedinhex/analyst-ai-pack/blob/da7600a745bb4c3b487ab775b681c04e71e973d4/skills/hunting-ransomware-precursor-behavior/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/meltedinhex__analyst-ai-pack__LICENSE",
+      "roles": [
+        "threat_hunter",
+        "soc_l3"
+      ],
+      "agents": [
+        "threat_hunter",
+        "investigation_analyst"
+      ],
+      "categories": [
+        "malware",
+        "process_execution"
+      ],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile"
+      ],
+      "copilot_agents": [
+        "hunter",
+        "responder"
+      ],
+      "default": true,
+      "category": "Incident response"
+    },
+    {
+      "id": "meltedinhex.hunting-from-a-threat-intel-report",
+      "file": "skills/meltedinhex.hunting-from-a-threat-intel-report.SKILL.md",
+      "sha256": "a96cbe006ad5c8f662d34ec8e5cafeced202f3fbda55bb8f006fef3a253220b3",
+      "repo": "meltedinhex/analyst-ai-pack",
+      "commit": "da7600a745bb4c3b487ab775b681c04e71e973d4",
+      "path": "skills/hunting-from-a-threat-intel-report/SKILL.md",
+      "url": "https://github.com/meltedinhex/analyst-ai-pack/blob/da7600a745bb4c3b487ab775b681c04e71e973d4/skills/hunting-from-a-threat-intel-report/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/meltedinhex__analyst-ai-pack__LICENSE",
+      "roles": [
+        "threat_hunter",
+        "threat_intel"
+      ],
+      "agents": [
+        "threat_hunter"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "ti.lookup",
+        "siem.find_value"
+      ],
+      "copilot_agents": [
+        "hunter",
+        "intel"
+      ],
+      "default": true,
+      "category": "Threat hunting"
+    },
+    {
+      "id": "briiirussell.malware-triage",
+      "file": "skills/briiirussell.malware-triage.SKILL.md",
+      "sha256": "6c2a57c256d7d22a23d2b67f86d671df4d7e664cdab5b59817b5e6d38f8da256",
+      "repo": "briiirussell/cybersecurity-skills",
+      "commit": "b19875422c1388db8c14d91ba7c1f8343e98c48b",
+      "path": "skills/malware-triage/SKILL.md",
+      "url": "https://github.com/briiirussell/cybersecurity-skills/blob/b19875422c1388db8c14d91ba7c1f8343e98c48b/skills/malware-triage/SKILL.md",
+      "license": "MIT",
+      "license_file": "licenses/briiirussell__cybersecurity-skills__LICENSE",
+      "roles": [
+        "malware_analyst"
+      ],
+      "agents": [
+        "malware_analyst",
+        "investigation_analyst"
+      ],
+      "categories": [
+        "malware"
+      ],
+      "evidence_tools": [
+        "ti.lookup",
+        "alerts.search"
+      ],
+      "copilot_agents": [
+        "investigator"
+      ],
+      "default": true,
+      "category": "Malware"
+    },
+    {
+      "id": "meltedinhex.extracting-iocs-from-analysis-output",
+      "file": "skills/meltedinhex.extracting-iocs-from-analysis-output.SKILL.md",
+      "sha256": "14d8689dd449bfea5d7f3f9bd768ea9fca6d7713a0745de2421772fb62540505",
+      "repo": "meltedinhex/analyst-ai-pack",
+      "commit": "da7600a745bb4c3b487ab775b681c04e71e973d4",
+      "path": "skills/extracting-iocs-from-analysis-output/SKILL.md",
+      "url": "https://github.com/meltedinhex/analyst-ai-pack/blob/da7600a745bb4c3b487ab775b681c04e71e973d4/skills/extracting-iocs-from-analysis-output/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/meltedinhex__analyst-ai-pack__LICENSE",
+      "roles": [
+        "malware_analyst"
+      ],
+      "agents": [
+        "malware_analyst"
+      ],
+      "categories": [
+        "malware"
+      ],
+      "evidence_tools": [
+        "ti.lookup"
+      ],
+      "copilot_agents": [
+        "intel",
+        "investigator"
+      ],
+      "default": true,
+      "category": "Malware"
+    },
+    {
+      "id": "jaskaranhundal.threat-intelligence",
+      "file": "skills/jaskaranhundal.threat-intelligence.SKILL.md",
+      "sha256": "cfa8b07f239941c1164a808056d484ffb8e5ee748b862da961a18fe9dfcd94e6",
+      "repo": "jaskaranhundal/usap-skills",
+      "commit": "1e0c636ac5c20334bfdb2cb648fe764afb2f7fdb",
+      "path": "detection/threat-intelligence/SKILL.md",
+      "url": "https://github.com/jaskaranhundal/usap-skills/blob/1e0c636ac5c20334bfdb2cb648fe764afb2f7fdb/detection/threat-intelligence/SKILL.md",
+      "license": "MIT (per skill front matter); repository: Apache-2.0",
+      "license_file": "licenses/jaskaranhundal__usap-skills__LICENSE",
+      "roles": [
+        "threat_intel",
+        "soc_l3"
+      ],
+      "agents": [
+        "threat_intel_analyst",
+        "investigation_analyst"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "ti.lookup",
+        "alerts.search"
+      ],
+      "copilot_agents": [
+        "intel"
+      ],
+      "default": true,
+      "category": "Threat intelligence"
+    },
+    {
+      "id": "jaskaranhundal.metrics-reporting",
+      "file": "skills/jaskaranhundal.metrics-reporting.SKILL.md",
+      "sha256": "16880a3d19a92daac5b38d017b35a5b5a975ea348d36167aa624e30076cce957",
+      "repo": "jaskaranhundal/usap-skills",
+      "commit": "1e0c636ac5c20334bfdb2cb648fe764afb2f7fdb",
+      "path": "governance/metrics-reporting/SKILL.md",
+      "url": "https://github.com/jaskaranhundal/usap-skills/blob/1e0c636ac5c20334bfdb2cb648fe764afb2f7fdb/governance/metrics-reporting/SKILL.md",
+      "license": "MIT (per skill front matter); repository: Apache-2.0",
+      "license_file": "licenses/jaskaranhundal__usap-skills__LICENSE",
+      "roles": [
+        "reporting"
+      ],
+      "agents": [
+        "reporting_analyst"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search"
+      ],
+      "copilot_agents": [
+        "responder"
+      ],
+      "default": true,
+      "category": "SOC reporting"
+    },
+    {
+      "id": "briiirussell.soc-operations",
+      "file": "skills/briiirussell.soc-operations.SKILL.md",
+      "sha256": "7bdfcf215ecf36919a4a47993dc6267db39de7707a9f601f4bdbc60bd73c8c57",
+      "repo": "briiirussell/cybersecurity-skills",
+      "commit": "b19875422c1388db8c14d91ba7c1f8343e98c48b",
+      "path": "skills/soc-operations/SKILL.md",
+      "url": "https://github.com/briiirussell/cybersecurity-skills/blob/b19875422c1388db8c14d91ba7c1f8343e98c48b/skills/soc-operations/SKILL.md",
+      "license": "MIT",
+      "license_file": "licenses/briiirussell__cybersecurity-skills__LICENSE",
+      "roles": [
+        "reporting",
+        "soc_l3"
+      ],
+      "agents": [
+        "reporting_analyst"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search"
+      ],
+      "copilot_agents": [
+        "responder"
+      ],
+      "default": true,
+      "category": "SOC reporting"
+    },
+    {
+      "id": "briiirussell.siem-detection",
+      "file": "skills/briiirussell.siem-detection.SKILL.md",
+      "sha256": "29d422db9e7ac325361430a4f694b29506b599d7187f7d8344c243e6dfd026f0",
+      "repo": "briiirussell/cybersecurity-skills",
+      "commit": "b19875422c1388db8c14d91ba7c1f8343e98c48b",
+      "path": "skills/siem-detection/SKILL.md",
+      "url": "https://github.com/briiirussell/cybersecurity-skills/blob/b19875422c1388db8c14d91ba7c1f8343e98c48b/skills/siem-detection/SKILL.md",
+      "license": "MIT",
+      "license_file": "licenses/briiirussell__cybersecurity-skills__LICENSE",
+      "roles": [
+        "detection"
+      ],
+      "agents": [
+        "detection_engineer"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search"
+      ],
+      "copilot_agents": [
+        "hunter"
+      ],
+      "default": true,
+      "category": "Detection engineering"
+    },
+    {
+      "id": "vexora.containment-decision",
+      "file": "skills/vexora.containment-decision.SKILL.md",
+      "sha256": "d16361f76acf86796cfc85e7e6bddd3393d59a9f2075481f1704bcff376fc042",
+      "repo": "Clarus-IT/VEXORA",
+      "commit": "bundled",
+      "path": "skills/vexora.containment-decision.SKILL.md",
+      "url": "",
+      "license": "Proprietary (Clarus-IT)",
+      "license_file": "licenses/vexora__LICENSE",
+      "roles": [
+        "soc_l3"
+      ],
+      "agents": [
+        "incident_responder"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "ti.lookup"
+      ],
+      "copilot_agents": [
+        "responder"
+      ],
+      "default": true,
+      "category": "Incident response"
+    },
+    {
+      "id": "vexora.ransomware-response",
+      "file": "skills/vexora.ransomware-response.SKILL.md",
+      "sha256": "74b3f7a58bcfe714cd1d61935b382a0f5d6519f4ecd965461ad8b8aa4f8ded96",
+      "repo": "Clarus-IT/VEXORA",
+      "commit": "bundled",
+      "path": "skills/vexora.ransomware-response.SKILL.md",
+      "url": "",
+      "license": "Proprietary (Clarus-IT)",
+      "license_file": "licenses/vexora__LICENSE",
+      "roles": [
+        "soc_l3",
+        "threat_hunter"
+      ],
+      "agents": [
+        "incident_responder",
+        "threat_hunter"
+      ],
+      "categories": [
+        "malware",
+        "process_execution"
+      ],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "ti.lookup"
+      ],
+      "copilot_agents": [
+        "responder",
+        "hunter"
+      ],
+      "default": true,
+      "category": "Incident response"
+    },
+    {
+      "id": "vexora.false-positive-tuning",
+      "file": "skills/vexora.false-positive-tuning.SKILL.md",
+      "sha256": "d94bf6c597099b3048951b22c173be3da34a4154a22de12188f2c080cefef848",
+      "repo": "Clarus-IT/VEXORA",
+      "commit": "bundled",
+      "path": "skills/vexora.false-positive-tuning.SKILL.md",
+      "url": "",
+      "license": "Proprietary (Clarus-IT)",
+      "license_file": "licenses/vexora__LICENSE",
+      "roles": [
+        "soc_l1",
+        "soc_l2"
+      ],
+      "agents": [
+        "triage_analyst"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "ti.lookup"
+      ],
+      "copilot_agents": [
+        "triage",
+        "investigator"
+      ],
+      "default": true,
+      "category": "SOC triage"
+    },
+    {
+      "id": "vexora.linux-auth-analysis",
+      "file": "skills/vexora.linux-auth-analysis.SKILL.md",
+      "sha256": "fec12206ea011108b9aed126fb66b1d28ccfdc5869f214fa20c4ffb390661954",
+      "repo": "Clarus-IT/VEXORA",
+      "commit": "bundled",
+      "path": "skills/vexora.linux-auth-analysis.SKILL.md",
+      "url": "",
+      "license": "Proprietary (Clarus-IT)",
+      "license_file": "licenses/vexora__LICENSE",
+      "roles": [
+        "soc_l1",
+        "soc_l2"
+      ],
+      "agents": [
+        "triage_analyst",
+        "investigation_analyst"
+      ],
+      "categories": [
+        "authentication"
+      ],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "ti.lookup"
+      ],
+      "copilot_agents": [
+        "triage",
+        "investigator",
+        "hunter"
+      ],
+      "default": true,
+      "category": "Linux"
+    },
+    {
+      "id": "vexora.windows-event-analysis",
+      "file": "skills/vexora.windows-event-analysis.SKILL.md",
+      "sha256": "27353ff824371993acc681ff34cba1da376f07237302146e7fc758df6037b172",
+      "repo": "Clarus-IT/VEXORA",
+      "commit": "bundled",
+      "path": "skills/vexora.windows-event-analysis.SKILL.md",
+      "url": "",
+      "license": "Proprietary (Clarus-IT)",
+      "license_file": "licenses/vexora__LICENSE",
+      "roles": [
+        "soc_l2",
+        "threat_hunter"
+      ],
+      "agents": [
+        "investigation_analyst",
+        "threat_hunter"
+      ],
+      "categories": [
+        "process_execution"
+      ],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "siem.find_value"
+      ],
+      "copilot_agents": [
+        "investigator",
+        "hunter",
+        "triage"
+      ],
+      "default": true,
+      "category": "Windows & AD"
+    },
+    {
+      "id": "mukul975.performing-alert-triage-with-elastic-siem",
+      "file": "skills/mukul975.performing-alert-triage-with-elastic-siem.SKILL.md",
+      "sha256": "9e12236b69d7470e8458e2e88eca5ef81dedfdc00667765278aa0c529aacd0a1",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/performing-alert-triage-with-elastic-siem/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/performing-alert-triage-with-elastic-siem/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "soc_l1"
+      ],
+      "agents": [
+        "triage_analyst"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "ti.lookup"
+      ],
+      "copilot_agents": [
+        "triage"
+      ],
+      "default": false,
+      "category": "SOC triage"
+    },
+    {
+      "id": "mukul975.implementing-alert-fatigue-reduction",
+      "file": "skills/mukul975.implementing-alert-fatigue-reduction.SKILL.md",
+      "sha256": "dab041b8d8bf983c4ab9edcbbf234367f269d066db4458ae7583db29a24bd152",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/implementing-alert-fatigue-reduction/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/implementing-alert-fatigue-reduction/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "soc_l1",
+        "detection"
+      ],
+      "agents": [
+        "triage_analyst"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "ti.lookup"
+      ],
+      "copilot_agents": [
+        "triage"
+      ],
+      "default": false,
+      "category": "SOC triage"
+    },
+    {
+      "id": "mukul975.building-soc-escalation-matrix",
+      "file": "skills/mukul975.building-soc-escalation-matrix.SKILL.md",
+      "sha256": "e2f3fc603cb9b8943dbab1a9575ca8731490ead70ee0b74f93965f32f11faf94",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/building-soc-escalation-matrix/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/building-soc-escalation-matrix/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "soc_l1",
+        "soc_l2"
+      ],
+      "agents": [
+        "triage_analyst"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "ti.lookup"
+      ],
+      "copilot_agents": [
+        "triage",
+        "responder"
+      ],
+      "default": false,
+      "category": "SOC triage"
+    },
+    {
+      "id": "mukul975.investigating-phishing-email-incident",
+      "file": "skills/mukul975.investigating-phishing-email-incident.SKILL.md",
+      "sha256": "e946a062aafcbb143ff99ee240ad2bbec8669cd245114354dbc9815f4efc095f",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/investigating-phishing-email-incident/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/investigating-phishing-email-incident/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "soc_l1",
+        "soc_l2"
+      ],
+      "agents": [
+        "triage_analyst",
+        "investigation_analyst"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "ti.lookup",
+        "alerts.search",
+        "entity.profile"
+      ],
+      "copilot_agents": [
+        "triage",
+        "investigator"
+      ],
+      "default": false,
+      "category": "Phishing & email"
+    },
+    {
+      "id": "mukul975.conducting-phishing-incident-response",
+      "file": "skills/mukul975.conducting-phishing-incident-response.SKILL.md",
+      "sha256": "c5219567bb23abc7493ee8ab95d490b100c68231d18d618422c73fec35b19055",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/conducting-phishing-incident-response/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/conducting-phishing-incident-response/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "soc_l2",
+        "soc_l3"
+      ],
+      "agents": [
+        "incident_responder"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "ti.lookup",
+        "alerts.search",
+        "entity.profile"
+      ],
+      "copilot_agents": [
+        "responder"
+      ],
+      "default": false,
+      "category": "Phishing & email"
+    },
+    {
+      "id": "mukul975.detecting-business-email-compromise",
+      "file": "skills/mukul975.detecting-business-email-compromise.SKILL.md",
+      "sha256": "910d3b03a382e3ae4274a5d72328ba332cb29af405c1ade32acf7a144c1b514f",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/detecting-business-email-compromise/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/detecting-business-email-compromise/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "soc_l2"
+      ],
+      "agents": [
+        "investigation_analyst"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "ti.lookup"
+      ],
+      "copilot_agents": [
+        "investigator"
+      ],
+      "default": false,
+      "category": "Phishing & email"
+    },
+    {
+      "id": "mukul975.detecting-email-forwarding-rules-attack",
+      "file": "skills/mukul975.detecting-email-forwarding-rules-attack.SKILL.md",
+      "sha256": "1329a9948465b4a654da1aae0ac1113f7b92adc2f492b0d1355757417360ef1f",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/detecting-email-forwarding-rules-attack/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/detecting-email-forwarding-rules-attack/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "soc_l2"
+      ],
+      "agents": [
+        "investigation_analyst"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "siem.find_value"
+      ],
+      "copilot_agents": [
+        "investigator",
+        "hunter"
+      ],
+      "default": false,
+      "category": "Phishing & email"
+    },
+    {
+      "id": "mukul975.detecting-anomalous-authentication-patterns",
+      "file": "skills/mukul975.detecting-anomalous-authentication-patterns.SKILL.md",
+      "sha256": "9a97dad02e90f0ba15b6b090673d763820e7d4160a50898093a2b8c6d7bd5cbc",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/detecting-anomalous-authentication-patterns/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/detecting-anomalous-authentication-patterns/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "soc_l2"
+      ],
+      "agents": [
+        "investigation_analyst"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "ti.lookup"
+      ],
+      "copilot_agents": [
+        "triage",
+        "investigator"
+      ],
+      "default": false,
+      "category": "Identity & access"
+    },
+    {
+      "id": "mukul975.detecting-rdp-brute-force-attacks",
+      "file": "skills/mukul975.detecting-rdp-brute-force-attacks.SKILL.md",
+      "sha256": "3d152c39e77e4ba7f346c400ea3d53af4d2c740a3291d16d6c145a4ba5937e17",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/detecting-rdp-brute-force-attacks/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/detecting-rdp-brute-force-attacks/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "soc_l1"
+      ],
+      "agents": [
+        "triage_analyst"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "ti.lookup"
+      ],
+      "copilot_agents": [
+        "triage"
+      ],
+      "default": false,
+      "category": "Identity & access"
+    },
+    {
+      "id": "mukul975.hunting-credential-stuffing-attacks",
+      "file": "skills/mukul975.hunting-credential-stuffing-attacks.SKILL.md",
+      "sha256": "793b45ccbb7429b56a63369cc23872677c50ae51da01ea6939c80a7242fc7330",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/hunting-credential-stuffing-attacks/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/hunting-credential-stuffing-attacks/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "threat_hunter"
+      ],
+      "agents": [
+        "threat_hunter"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "siem.find_value"
+      ],
+      "copilot_agents": [
+        "hunter"
+      ],
+      "default": false,
+      "category": "Identity & access"
+    },
+    {
+      "id": "mukul975.detecting-suspicious-oauth-application-consent",
+      "file": "skills/mukul975.detecting-suspicious-oauth-application-consent.SKILL.md",
+      "sha256": "00cbfe6cbce69e95668318733bae69462d7d79ceec26ef178ac748aa422463e6",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/detecting-suspicious-oauth-application-consent/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/detecting-suspicious-oauth-application-consent/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "soc_l2"
+      ],
+      "agents": [
+        "investigation_analyst"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "siem.find_value"
+      ],
+      "copilot_agents": [
+        "investigator"
+      ],
+      "default": false,
+      "category": "Identity & access"
+    },
+    {
+      "id": "mukul975.analyzing-powershell-script-block-logging",
+      "file": "skills/mukul975.analyzing-powershell-script-block-logging.SKILL.md",
+      "sha256": "6d2aaf3523f8ad82828365000f286f5dab23aa4c162e1850ea92fd1ceca68db4",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/analyzing-powershell-script-block-logging/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/analyzing-powershell-script-block-logging/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "soc_l2"
+      ],
+      "agents": [
+        "investigation_analyst"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "siem.find_value"
+      ],
+      "copilot_agents": [
+        "investigator",
+        "hunter"
+      ],
+      "default": false,
+      "category": "Windows & AD"
+    },
+    {
+      "id": "mukul975.detecting-suspicious-powershell-execution",
+      "file": "skills/mukul975.detecting-suspicious-powershell-execution.SKILL.md",
+      "sha256": "5dbd78d263e064618d4fa47cbbdb1408cc92a178b60a485339000da110f69170",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/detecting-suspicious-powershell-execution/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/detecting-suspicious-powershell-execution/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "soc_l1",
+        "soc_l2"
+      ],
+      "agents": [
+        "triage_analyst"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "siem.find_value"
+      ],
+      "copilot_agents": [
+        "triage",
+        "hunter"
+      ],
+      "default": false,
+      "category": "Windows & AD"
+    },
+    {
+      "id": "mukul975.detecting-credential-dumping-techniques",
+      "file": "skills/mukul975.detecting-credential-dumping-techniques.SKILL.md",
+      "sha256": "303c6557ea8004d8dd47fb73171918013c4abb7d580a2de5b284d44c0400f123",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/detecting-credential-dumping-techniques/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/detecting-credential-dumping-techniques/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "soc_l2",
+        "threat_hunter"
+      ],
+      "agents": [
+        "investigation_analyst"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "siem.find_value"
+      ],
+      "copilot_agents": [
+        "investigator",
+        "hunter"
+      ],
+      "default": false,
+      "category": "Windows & AD"
+    },
+    {
+      "id": "mukul975.detecting-kerberoasting-attacks",
+      "file": "skills/mukul975.detecting-kerberoasting-attacks.SKILL.md",
+      "sha256": "062939b1b13f401cd492127e0fb863b0a5e42d1a439b1a16b7abb1b6cc52e1cc",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/detecting-kerberoasting-attacks/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/detecting-kerberoasting-attacks/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "threat_hunter"
+      ],
+      "agents": [
+        "threat_hunter"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "siem.find_value"
+      ],
+      "copilot_agents": [
+        "hunter",
+        "investigator"
+      ],
+      "default": false,
+      "category": "Windows & AD"
+    },
+    {
+      "id": "mukul975.detecting-dcsync-attack-in-active-directory",
+      "file": "skills/mukul975.detecting-dcsync-attack-in-active-directory.SKILL.md",
+      "sha256": "36923e8575fafbe0e5f3f97125c63b915e37590ee6dded35b8dfd6a007d156af",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/detecting-dcsync-attack-in-active-directory/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/detecting-dcsync-attack-in-active-directory/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "threat_hunter"
+      ],
+      "agents": [
+        "threat_hunter"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "siem.find_value"
+      ],
+      "copilot_agents": [
+        "hunter",
+        "investigator"
+      ],
+      "default": false,
+      "category": "Windows & AD"
+    },
+    {
+      "id": "mukul975.detecting-golden-ticket-attacks-in-kerberos-logs",
+      "file": "skills/mukul975.detecting-golden-ticket-attacks-in-kerberos-logs.SKILL.md",
+      "sha256": "813a942a84b78a9c19549c229eb92e54cad82c6599309261ed5255feac2c0fb3",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/detecting-golden-ticket-attacks-in-kerberos-logs/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/detecting-golden-ticket-attacks-in-kerberos-logs/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "threat_hunter"
+      ],
+      "agents": [
+        "threat_hunter"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "siem.find_value"
+      ],
+      "copilot_agents": [
+        "hunter"
+      ],
+      "default": false,
+      "category": "Windows & AD"
+    },
+    {
+      "id": "mukul975.detecting-pass-the-hash-attacks",
+      "file": "skills/mukul975.detecting-pass-the-hash-attacks.SKILL.md",
+      "sha256": "1908241d4fe40ffc6ea303dbde944b55bf3820cfa01b90b7288ab82c0b906d6f",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/detecting-pass-the-hash-attacks/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/detecting-pass-the-hash-attacks/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "soc_l2",
+        "threat_hunter"
+      ],
+      "agents": [
+        "investigation_analyst"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "siem.find_value"
+      ],
+      "copilot_agents": [
+        "investigator",
+        "hunter"
+      ],
+      "default": false,
+      "category": "Windows & AD"
+    },
+    {
+      "id": "mukul975.detecting-lateral-movement-in-network",
+      "file": "skills/mukul975.detecting-lateral-movement-in-network.SKILL.md",
+      "sha256": "aa815215081c43133285891a67e3cf57e6c6244eac88739fe558dca1a60c2629",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/detecting-lateral-movement-in-network/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/detecting-lateral-movement-in-network/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "soc_l2",
+        "threat_hunter"
+      ],
+      "agents": [
+        "investigation_analyst",
+        "threat_hunter"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "siem.find_value"
+      ],
+      "copilot_agents": [
+        "investigator",
+        "hunter"
+      ],
+      "default": false,
+      "category": "Windows & AD"
+    },
+    {
+      "id": "mukul975.hunting-for-persistence-mechanisms-in-windows",
+      "file": "skills/mukul975.hunting-for-persistence-mechanisms-in-windows.SKILL.md",
+      "sha256": "3c917555989ee92545d8eba93dfc301cf0ef1669b6a2071e9127f047eb2a0d36",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/hunting-for-persistence-mechanisms-in-windows/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/hunting-for-persistence-mechanisms-in-windows/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "threat_hunter"
+      ],
+      "agents": [
+        "threat_hunter"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "siem.find_value"
+      ],
+      "copilot_agents": [
+        "hunter"
+      ],
+      "default": false,
+      "category": "Windows & AD"
+    },
+    {
+      "id": "mukul975.detecting-living-off-the-land-attacks",
+      "file": "skills/mukul975.detecting-living-off-the-land-attacks.SKILL.md",
+      "sha256": "54f05bd2f638b6766d0d43e853d2ba8aaaa097c92cf4fc8d105eb6a649de1fc8",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/detecting-living-off-the-land-attacks/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/detecting-living-off-the-land-attacks/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "threat_hunter"
+      ],
+      "agents": [
+        "threat_hunter"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "siem.find_value"
+      ],
+      "copilot_agents": [
+        "hunter",
+        "investigator"
+      ],
+      "default": false,
+      "category": "Windows & AD"
+    },
+    {
+      "id": "mukul975.hunting-for-shadow-copy-deletion",
+      "file": "skills/mukul975.hunting-for-shadow-copy-deletion.SKILL.md",
+      "sha256": "d3607f3b3e368e7bd37b939ea3d2a378473bcb75b1733b563b87396472e58818",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/hunting-for-shadow-copy-deletion/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/hunting-for-shadow-copy-deletion/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "threat_hunter"
+      ],
+      "agents": [
+        "threat_hunter"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "siem.find_value"
+      ],
+      "copilot_agents": [
+        "hunter",
+        "responder"
+      ],
+      "default": false,
+      "category": "Windows & AD"
+    },
+    {
+      "id": "mukul975.performing-active-directory-compromise-investigation",
+      "file": "skills/mukul975.performing-active-directory-compromise-investigation.SKILL.md",
+      "sha256": "1f4603d1a530091632ee11d9e3af787dd0b08e7849f113afcb3b1f5d5bc1fbc8",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/performing-active-directory-compromise-investigation/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/performing-active-directory-compromise-investigation/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "soc_l3"
+      ],
+      "agents": [
+        "incident_responder"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "siem.find_value"
+      ],
+      "copilot_agents": [
+        "responder",
+        "investigator"
+      ],
+      "default": false,
+      "category": "Windows & AD"
+    },
+    {
+      "id": "mukul975.analyzing-linux-audit-logs-for-intrusion",
+      "file": "skills/mukul975.analyzing-linux-audit-logs-for-intrusion.SKILL.md",
+      "sha256": "36728ade3067bbc663459be37f0384094a16ab0e22cbbd897725c41ccf3777c0",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/analyzing-linux-audit-logs-for-intrusion/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/analyzing-linux-audit-logs-for-intrusion/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "soc_l2"
+      ],
+      "agents": [
+        "investigation_analyst"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "siem.find_value"
+      ],
+      "copilot_agents": [
+        "investigator"
+      ],
+      "default": false,
+      "category": "Linux"
+    },
+    {
+      "id": "mukul975.analyzing-persistence-mechanisms-in-linux",
+      "file": "skills/mukul975.analyzing-persistence-mechanisms-in-linux.SKILL.md",
+      "sha256": "de87f57bc4f98dc43f5f008c9b936b559558af213f16cfaf524f119e64b64389",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/analyzing-persistence-mechanisms-in-linux/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/analyzing-persistence-mechanisms-in-linux/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "threat_hunter"
+      ],
+      "agents": [
+        "threat_hunter"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "siem.find_value"
+      ],
+      "copilot_agents": [
+        "hunter",
+        "investigator"
+      ],
+      "default": false,
+      "category": "Linux"
+    },
+    {
+      "id": "mukul975.hunting-for-command-and-control-beaconing",
+      "file": "skills/mukul975.hunting-for-command-and-control-beaconing.SKILL.md",
+      "sha256": "52ae196df47447d6e73a0c063b77109319f0197cff315d0cb3c68ff4457f34ba",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/hunting-for-command-and-control-beaconing/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/hunting-for-command-and-control-beaconing/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "threat_hunter"
+      ],
+      "agents": [
+        "threat_hunter"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "siem.find_value"
+      ],
+      "copilot_agents": [
+        "hunter"
+      ],
+      "default": false,
+      "category": "Network & C2"
+    },
+    {
+      "id": "mukul975.detecting-dns-exfiltration-with-dns-query-analysis",
+      "file": "skills/mukul975.detecting-dns-exfiltration-with-dns-query-analysis.SKILL.md",
+      "sha256": "fc8f130b15a9e7ba91e8a55e6f7daf6022453aa5a570ace5f5d302e43289a6b5",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/detecting-dns-exfiltration-with-dns-query-analysis/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/detecting-dns-exfiltration-with-dns-query-analysis/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "threat_hunter"
+      ],
+      "agents": [
+        "threat_hunter"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "siem.find_value"
+      ],
+      "copilot_agents": [
+        "hunter"
+      ],
+      "default": false,
+      "category": "Network & C2"
+    },
+    {
+      "id": "mukul975.hunting-for-data-exfiltration-indicators",
+      "file": "skills/mukul975.hunting-for-data-exfiltration-indicators.SKILL.md",
+      "sha256": "c9e417f0016997077d1d247a9d1419349654710744583d3e077bef0dfcb5d154",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/hunting-for-data-exfiltration-indicators/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/hunting-for-data-exfiltration-indicators/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "threat_hunter"
+      ],
+      "agents": [
+        "threat_hunter"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "siem.find_value"
+      ],
+      "copilot_agents": [
+        "hunter",
+        "investigator"
+      ],
+      "default": false,
+      "category": "Network & C2"
+    },
+    {
+      "id": "mukul975.hunting-for-webshell-activity",
+      "file": "skills/mukul975.hunting-for-webshell-activity.SKILL.md",
+      "sha256": "924090564520ffe6d4a8f57ea2cc2823613c689379b1943c7946fecfec9d6e6d",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/hunting-for-webshell-activity/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/hunting-for-webshell-activity/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "threat_hunter",
+        "soc_l2"
+      ],
+      "agents": [
+        "threat_hunter"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "siem.find_value"
+      ],
+      "copilot_agents": [
+        "hunter",
+        "investigator"
+      ],
+      "default": false,
+      "category": "Network & C2"
+    },
+    {
+      "id": "mukul975.analyzing-network-traffic-for-incidents",
+      "file": "skills/mukul975.analyzing-network-traffic-for-incidents.SKILL.md",
+      "sha256": "b5467621b7bfea98bc9cbf2d7e952d88be2cfe1a0d1b6558235e7331d48f4ac7",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/analyzing-network-traffic-for-incidents/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/analyzing-network-traffic-for-incidents/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "soc_l2"
+      ],
+      "agents": [
+        "investigation_analyst"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "siem.find_value"
+      ],
+      "copilot_agents": [
+        "investigator"
+      ],
+      "default": false,
+      "category": "Network & C2"
+    },
+    {
+      "id": "mukul975.analyzing-azure-activity-logs-for-threats",
+      "file": "skills/mukul975.analyzing-azure-activity-logs-for-threats.SKILL.md",
+      "sha256": "f4b3c4570a860803923d76d1ab379f3e1d32a123cc26c77e301953f37164212e",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/analyzing-azure-activity-logs-for-threats/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/analyzing-azure-activity-logs-for-threats/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "soc_l2"
+      ],
+      "agents": [
+        "investigation_analyst"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "siem.find_value"
+      ],
+      "copilot_agents": [
+        "investigator",
+        "hunter"
+      ],
+      "default": false,
+      "category": "Cloud"
+    },
+    {
+      "id": "mukul975.analyzing-office365-audit-logs-for-compromise",
+      "file": "skills/mukul975.analyzing-office365-audit-logs-for-compromise.SKILL.md",
+      "sha256": "9e9561397e5e34f45771fe3570536163fca1a07c64e299643dc1578717438bb4",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/analyzing-office365-audit-logs-for-compromise/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/analyzing-office365-audit-logs-for-compromise/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "soc_l2"
+      ],
+      "agents": [
+        "investigation_analyst"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "siem.find_value"
+      ],
+      "copilot_agents": [
+        "investigator"
+      ],
+      "default": false,
+      "category": "Cloud"
+    },
+    {
+      "id": "mukul975.detecting-aws-cloudtrail-anomalies",
+      "file": "skills/mukul975.detecting-aws-cloudtrail-anomalies.SKILL.md",
+      "sha256": "363865b0494e93aa43154a1d613f1a8311df283207c19a901631a410e47b47f2",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/detecting-aws-cloudtrail-anomalies/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/detecting-aws-cloudtrail-anomalies/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "soc_l2",
+        "threat_hunter"
+      ],
+      "agents": [
+        "threat_hunter"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "siem.find_value"
+      ],
+      "copilot_agents": [
+        "hunter",
+        "investigator"
+      ],
+      "default": false,
+      "category": "Cloud"
+    },
+    {
+      "id": "mukul975.detecting-compromised-cloud-credentials",
+      "file": "skills/mukul975.detecting-compromised-cloud-credentials.SKILL.md",
+      "sha256": "ca5136cbcfa5115689c422ddbccd990d69e18a13bd0a50f9d081d2b6de090b9d",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/detecting-compromised-cloud-credentials/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/detecting-compromised-cloud-credentials/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "soc_l2"
+      ],
+      "agents": [
+        "investigation_analyst"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "siem.find_value"
+      ],
+      "copilot_agents": [
+        "investigator",
+        "responder"
+      ],
+      "default": false,
+      "category": "Cloud"
+    },
+    {
+      "id": "mukul975.conducting-cloud-incident-response",
+      "file": "skills/mukul975.conducting-cloud-incident-response.SKILL.md",
+      "sha256": "801ed8e81767d3eb88539c70960834009ee3b1735324c0f04c58d9aedceeaafc",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/conducting-cloud-incident-response/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/conducting-cloud-incident-response/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "soc_l3"
+      ],
+      "agents": [
+        "incident_responder"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "siem.find_value"
+      ],
+      "copilot_agents": [
+        "responder"
+      ],
+      "default": false,
+      "category": "Cloud"
+    },
+    {
+      "id": "mukul975.analyzing-kubernetes-audit-logs",
+      "file": "skills/mukul975.analyzing-kubernetes-audit-logs.SKILL.md",
+      "sha256": "1c6cd19dd595fdbd3025c798ffdf5b5d4771598de86d69dfbb6691ae909a93a5",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/analyzing-kubernetes-audit-logs/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/analyzing-kubernetes-audit-logs/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "soc_l2"
+      ],
+      "agents": [
+        "investigation_analyst"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "siem.find_value"
+      ],
+      "copilot_agents": [
+        "investigator",
+        "hunter"
+      ],
+      "default": false,
+      "category": "Cloud"
+    },
+    {
+      "id": "mukul975.building-incident-response-playbook",
+      "file": "skills/mukul975.building-incident-response-playbook.SKILL.md",
+      "sha256": "cf95102d6b57ba6d4ec781ffa350d4861a500f38c86828f678d6cac4a5e38af9",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/building-incident-response-playbook/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/building-incident-response-playbook/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "soc_l3"
+      ],
+      "agents": [
+        "incident_responder"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "ti.lookup"
+      ],
+      "copilot_agents": [
+        "responder"
+      ],
+      "default": false,
+      "category": "Incident response"
+    },
+    {
+      "id": "mukul975.conducting-malware-incident-response",
+      "file": "skills/mukul975.conducting-malware-incident-response.SKILL.md",
+      "sha256": "46d7d813f714951100b489b36aa5412120d4a85ce27f8d55634de04a53c4aa13",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/conducting-malware-incident-response/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/conducting-malware-incident-response/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "soc_l3"
+      ],
+      "agents": [
+        "incident_responder"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "ti.lookup"
+      ],
+      "copilot_agents": [
+        "responder"
+      ],
+      "default": false,
+      "category": "Incident response"
+    },
+    {
+      "id": "mukul975.investigating-ransomware-attack-artifacts",
+      "file": "skills/mukul975.investigating-ransomware-attack-artifacts.SKILL.md",
+      "sha256": "64449d7f5f9f6c6ed024a3b0742687e02b90bff747515d7887485506913473c1",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/investigating-ransomware-attack-artifacts/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/investigating-ransomware-attack-artifacts/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "soc_l3"
+      ],
+      "agents": [
+        "incident_responder"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "siem.find_value"
+      ],
+      "copilot_agents": [
+        "responder",
+        "investigator"
+      ],
+      "default": false,
+      "category": "Incident response"
+    },
+    {
+      "id": "mukul975.detecting-ransomware-encryption-behavior",
+      "file": "skills/mukul975.detecting-ransomware-encryption-behavior.SKILL.md",
+      "sha256": "b15452fb51b28cf49053812f8cdd80ee360b1c4b0cd7296a1cbf854cd194aa23",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/detecting-ransomware-encryption-behavior/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/detecting-ransomware-encryption-behavior/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "soc_l2",
+        "threat_hunter"
+      ],
+      "agents": [
+        "threat_hunter"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "siem.find_value"
+      ],
+      "copilot_agents": [
+        "hunter",
+        "responder"
+      ],
+      "default": false,
+      "category": "Incident response"
+    },
+    {
+      "id": "mukul975.eradicating-malware-from-infected-systems",
+      "file": "skills/mukul975.eradicating-malware-from-infected-systems.SKILL.md",
+      "sha256": "762f021b58b8f15beb711f0ccff60d8842ab209d236ded7af48c29c0beb7e0a2",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/eradicating-malware-from-infected-systems/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/eradicating-malware-from-infected-systems/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "soc_l3"
+      ],
+      "agents": [
+        "incident_responder"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "ti.lookup"
+      ],
+      "copilot_agents": [
+        "responder"
+      ],
+      "default": false,
+      "category": "Incident response"
+    },
+    {
+      "id": "mukul975.conducting-post-incident-lessons-learned",
+      "file": "skills/mukul975.conducting-post-incident-lessons-learned.SKILL.md",
+      "sha256": "d525f1db0c8ad7606a665a3d45d0a83d2dbf0b5273de1eb43aabcfd3c3042215",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/conducting-post-incident-lessons-learned/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/conducting-post-incident-lessons-learned/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "soc_l3",
+        "reporting"
+      ],
+      "agents": [
+        "incident_responder"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "ti.lookup"
+      ],
+      "copilot_agents": [
+        "responder"
+      ],
+      "default": false,
+      "category": "Incident response"
+    },
+    {
+      "id": "mukul975.building-detection-rules-with-sigma",
+      "file": "skills/mukul975.building-detection-rules-with-sigma.SKILL.md",
+      "sha256": "37f59e2eb077b8dfdd8c476942164b5294b232829b0ca9ad20c82516730cb219",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/building-detection-rules-with-sigma/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/building-detection-rules-with-sigma/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "detection"
+      ],
+      "agents": [
+        "detection_engineer"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "siem.find_value"
+      ],
+      "copilot_agents": [
+        "hunter"
+      ],
+      "default": false,
+      "category": "Detection engineering"
+    },
+    {
+      "id": "mukul975.implementing-siem-use-case-tuning",
+      "file": "skills/mukul975.implementing-siem-use-case-tuning.SKILL.md",
+      "sha256": "a12f668aed2c9d45dccc3d8e99bc3ba4e22bad35596d755ed814528b2f336bd3",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/implementing-siem-use-case-tuning/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/implementing-siem-use-case-tuning/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "detection"
+      ],
+      "agents": [
+        "detection_engineer"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "ti.lookup"
+      ],
+      "copilot_agents": [
+        "hunter",
+        "triage"
+      ],
+      "default": false,
+      "category": "Detection engineering"
+    },
+    {
+      "id": "mukul975.implementing-mitre-attack-coverage-mapping",
+      "file": "skills/mukul975.implementing-mitre-attack-coverage-mapping.SKILL.md",
+      "sha256": "ca05f329d8645a32142d551ac5a6b8b94c7499a5365ffd94631c5f55d5dd5f55",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/implementing-mitre-attack-coverage-mapping/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/implementing-mitre-attack-coverage-mapping/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "detection"
+      ],
+      "agents": [
+        "detection_engineer"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "ti.lookup"
+      ],
+      "copilot_agents": [
+        "hunter"
+      ],
+      "default": false,
+      "category": "Detection engineering"
+    },
+    {
+      "id": "mukul975.implementing-endpoint-detection-with-wazuh",
+      "file": "skills/mukul975.implementing-endpoint-detection-with-wazuh.SKILL.md",
+      "sha256": "a63a7113f15733c9fe4617fdc70f0f5738b3e2dece879b14c4a4dc586e463297",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/implementing-endpoint-detection-with-wazuh/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/implementing-endpoint-detection-with-wazuh/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "detection"
+      ],
+      "agents": [
+        "detection_engineer"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "alerts.search",
+        "entity.profile",
+        "ti.lookup"
+      ],
+      "copilot_agents": [
+        "hunter"
+      ],
+      "default": false,
+      "category": "Detection engineering"
+    },
+    {
+      "id": "mukul975.analyzing-threat-actor-ttps-with-mitre-attack",
+      "file": "skills/mukul975.analyzing-threat-actor-ttps-with-mitre-attack.SKILL.md",
+      "sha256": "936194843492f6f9c7dd6e79ea58e80f401032b30fa7b6127050f1be3a72c4eb",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/analyzing-threat-actor-ttps-with-mitre-attack/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/analyzing-threat-actor-ttps-with-mitre-attack/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "threat_intel"
+      ],
+      "agents": [
+        "threat_intel_analyst"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "ti.lookup",
+        "alerts.search",
+        "entity.profile"
+      ],
+      "copilot_agents": [
+        "intel"
+      ],
+      "default": false,
+      "category": "Threat intelligence"
+    },
+    {
+      "id": "mukul975.automating-ioc-enrichment",
+      "file": "skills/mukul975.automating-ioc-enrichment.SKILL.md",
+      "sha256": "185037aedd5f7c642f53ed3539620c0ff7833aadaa22959b5df534062488f4c4",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/automating-ioc-enrichment/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/automating-ioc-enrichment/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "threat_intel",
+        "soc_l1"
+      ],
+      "agents": [
+        "threat_intel_analyst"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "ti.lookup",
+        "alerts.search",
+        "entity.profile"
+      ],
+      "copilot_agents": [
+        "intel",
+        "triage"
+      ],
+      "default": false,
+      "category": "Threat intelligence"
+    },
+    {
+      "id": "mukul975.collecting-threat-intelligence-with-misp",
+      "file": "skills/mukul975.collecting-threat-intelligence-with-misp.SKILL.md",
+      "sha256": "7283dcf7138b34ed6ab1962914c0c02a51f34df48f654cb745db6d57f7a88e8f",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/collecting-threat-intelligence-with-misp/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/collecting-threat-intelligence-with-misp/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "threat_intel"
+      ],
+      "agents": [
+        "threat_intel_analyst"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "ti.lookup",
+        "alerts.search",
+        "entity.profile"
+      ],
+      "copilot_agents": [
+        "intel"
+      ],
+      "default": false,
+      "category": "Threat intelligence"
+    },
+    {
+      "id": "mukul975.generating-threat-intelligence-reports",
+      "file": "skills/mukul975.generating-threat-intelligence-reports.SKILL.md",
+      "sha256": "b671898958252a362f90f91c52fe24c5ade4a7d5978efa5d01fdc4c4f53d92e5",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/generating-threat-intelligence-reports/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/generating-threat-intelligence-reports/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "threat_intel",
+        "reporting"
+      ],
+      "agents": [
+        "threat_intel_analyst"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "ti.lookup",
+        "alerts.search",
+        "entity.profile"
+      ],
+      "copilot_agents": [
+        "intel"
+      ],
+      "default": false,
+      "category": "Threat intelligence"
+    },
+    {
+      "id": "mukul975.implementing-epss-score-for-vulnerability-prioritization",
+      "file": "skills/mukul975.implementing-epss-score-for-vulnerability-prioritization.SKILL.md",
+      "sha256": "c09073d702b9196731ff7409ffa6f9e86da0e548a58f32728ef6df7d5b6d7b93",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/implementing-epss-score-for-vulnerability-prioritization/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/implementing-epss-score-for-vulnerability-prioritization/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "soc_l2"
+      ],
+      "agents": [
+        "investigation_analyst"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "vulns.asset",
+        "alerts.search",
+        "entity.profile"
+      ],
+      "copilot_agents": [
+        "intel",
+        "responder"
+      ],
+      "default": false,
+      "category": "Vulnerability management"
+    },
+    {
+      "id": "mukul975.implementing-vulnerability-remediation-sla",
+      "file": "skills/mukul975.implementing-vulnerability-remediation-sla.SKILL.md",
+      "sha256": "a35c873ef6d2ee9f7bf4e53fb320b26aee6afafb54ae812eaf452de16513bd32",
+      "repo": "mukul975/Anthropic-Cybersecurity-Skills",
+      "commit": "54a798831d2266a3ca61ce68a7acb80b81160d57",
+      "path": "skills/implementing-vulnerability-remediation-sla/SKILL.md",
+      "url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/54a798831d2266a3ca61ce68a7acb80b81160d57/skills/implementing-vulnerability-remediation-sla/SKILL.md",
+      "license": "Apache-2.0",
+      "license_file": "licenses/mukul975__Anthropic-Cybersecurity-Skills__LICENSE",
+      "roles": [
+        "reporting"
+      ],
+      "agents": [
+        "reporting_analyst"
+      ],
+      "categories": [],
+      "evidence_tools": [
+        "vulns.asset",
+        "alerts.search",
+        "entity.profile"
+      ],
+      "copilot_agents": [
+        "responder"
+      ],
+      "default": false,
+      "category": "Vulnerability management"
+    }
+  ]
+}

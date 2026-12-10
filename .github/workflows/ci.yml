@@ -1,0 +1,52 @@
+# Every push and pull request: lint, type-check and test everything that ships.
+name: ci
+on:
+  push:
+    branches: [main, "release/**", "hotfix/**"]
+  pull_request:
+
+jobs:
+  api:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17
+        env: { POSTGRES_USER: vexora, POSTGRES_PASSWORD: ci-only-password, POSTGRES_DB: vexora_test }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U vexora" --health-interval 5s --health-retries 20
+    env:
+      VEXORA_TEST_DATABASE_URL: postgresql+asyncpg://vexora:ci-only-password@127.0.0.1:5432/vexora_test
+    defaults: { run: { working-directory: apps/api } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with: { version: "0.12.15" }
+      - run: uv sync --frozen
+      - run: uv run ruff check vexora tests migrations ../updater ../../release
+      - run: uv run ruff format --check vexora tests
+      - run: uv run pytest -q -p no:cacheprovider
+      - run: uv run pytest -q -p no:cacheprovider ../updater/tests
+
+  web:
+    runs-on: ubuntu-24.04
+    defaults: { run: { working-directory: apps/web } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: apps/web/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm, cache-dependency-path: apps/web/pnpm-lock.yaml }
+      - run: pnpm install --frozen-lockfile
+      - run: npx tsc --noEmit
+      - run: npx eslint src e2e --max-warnings 0
+      - run: pnpm build
+
+  images:
+    runs-on: ubuntu-24.04
+    needs: [api, web]
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --build-context repo=. -t vexora-api:ci apps/api
+      - run: docker build -t vexora-web:ci apps/web
+      - run: docker build -t vexora-updater:ci apps/updater

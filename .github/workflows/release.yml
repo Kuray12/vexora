@@ -1,0 +1,116 @@
+# Signed release pipeline.
+#
+#   git tag v1.2.0        -> stable channel  (VERSION must say 1.2.0)
+#   git tag v1.2.0-rc.1   -> beta channel    (VERSION must say 1.2.0-rc.1): rehearse on a lab node first
+#
+# Safety gates, in order: tag = VERSION -> full test suite -> upgrade test from the previous
+# release -> human approval (environment "release") -> build + push -> sign -> publish feed.
+# Nothing reaches a node unless every gate passes; nodes then install only signed images.
+#
+# Setup (docs/11-release-pipeline-setup.md):
+#   variables (optional): FEED_REPO (default <owner>/vexora-updates), RELEASE_PIPELINE=disabled pauses releases
+#   secrets:   RELEASE_SIGNING_KEY (Ed25519 PEM), FEED_PUSH_TOKEN (fine-grained PAT: contents write
+#              on the feed repo only). Images go to ghcr.io with the built-in GITHUB_TOKEN.
+name: release
+on:
+  push:
+    tags: ["v*.*.*"]
+
+concurrency: { group: release, cancel-in-progress: false }
+
+jobs:
+  verify:
+    if: ${{ vars.RELEASE_PIPELINE != 'disabled' }}   # set the variable to 'disabled' to pause releases
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17
+        env: { POSTGRES_USER: vexora, POSTGRES_PASSWORD: ci-only-password, POSTGRES_DB: vexora }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U vexora" --health-interval 5s --health-retries 20
+    env:
+      VEXORA_ENVIRONMENT: test
+      VEXORA_SECRET_KEY: ci-only-secret-key-not-used-anywhere-else-000000
+      VEXORA_DATABASE_URL: postgresql+asyncpg://vexora:ci-only-password@127.0.0.1:5432/vexora
+      VEXORA_TEST_DATABASE_URL: postgresql+asyncpg://vexora:ci-only-password@127.0.0.1:5432/vexora_test
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Tag matches VERSION
+        run: test "v$(cat VERSION)" = "${GITHUB_REF_NAME}"
+      - uses: astral-sh/setup-uv@v6
+        with: { version: "0.12.15" }
+      - name: Test suite
+        working-directory: apps/api
+        run: |
+          PGPASSWORD=ci-only-password psql -h 127.0.0.1 -U vexora -c "CREATE DATABASE vexora_test"
+          uv sync --frozen
+          uv run ruff check vexora tests migrations ../updater ../../release
+          uv run pytest -q -p no:cacheprovider
+          uv run pytest -q -p no:cacheprovider ../updater/tests
+      - name: Upgrade test from the previous release (real data shape of the old version)
+        run: |
+          PREV=$(git tag --list 'v*.*.*' --sort=-v:refname | grep -v -- '-' | grep -vx "${GITHUB_REF_NAME}" | head -1 || true)
+          if [ -z "$PREV" ]; then echo "first release: no upgrade path to test"; exit 0; fi
+          echo "upgrading from $PREV"
+          git worktree add /tmp/prev "$PREV"
+          (cd /tmp/prev/apps/api && uv sync --frozen && uv run alembic upgrade head \
+            && uv run vexora sync-registry && uv run vexora import-sigma-library)
+          cd apps/api
+          uv run alembic upgrade head
+          uv run vexora sync-registry
+          uv run vexora import-sigma-library
+          uv run vexora audit-verify
+
+  release:
+    needs: verify
+    runs-on: ubuntu-24.04
+    environment: release            # add required reviewers: a person approves every signature
+    permissions: { contents: write, packages: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with: { version: "0.12.15" }
+      - name: Channel
+        id: ch
+        run: |
+          V=$(cat VERSION)
+          if [[ "$V" == *-* ]]; then echo "channel=beta" >> "$GITHUB_OUTPUT"; echo "pre=true" >> "$GITHUB_OUTPUT";
+          else echo "channel=stable" >> "$GITHUB_OUTPUT"; echo "pre=false" >> "$GITHUB_OUTPUT"; fi
+          echo "registry=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+      - run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Build and push images
+        working-directory: apps/api
+        run: uv run python ../../release/release.py build --version "$(cat ../../VERSION)" --registry "${{ steps.ch.outputs.registry }}" --push
+      - name: Sign
+        working-directory: apps/api
+        env: { KEY: "${{ secrets.RELEASE_SIGNING_KEY }}" }
+        run: |
+          umask 077; printf '%s\n' "$KEY" > "$RUNNER_TEMP/release.key.pem"
+          uv run python ../../release/release.py sign --version "$(cat ../../VERSION)" \
+            --key "$RUNNER_TEMP/release.key.pem" --channel "${{ steps.ch.outputs.channel }}"
+          rm -f "$RUNNER_TEMP/release.key.pem"
+      - name: Publish to the update feed
+        env: { TOKEN: "${{ secrets.FEED_PUSH_TOKEN }}", FEED_REPO: "${{ vars.FEED_REPO || format('{0}/vexora-updates', github.repository_owner) }}" }
+        run: |
+          git clone --depth 1 "https://x-access-token:${TOKEN}@github.com/${FEED_REPO}.git" feed
+          mkdir -p dist/feeds && cp feed/*.json dist/feeds/ 2>/dev/null || true
+          (cd apps/api && uv run python ../../release/release.py feed --version "$(cat ../../VERSION)" --channel "${{ steps.ch.outputs.channel }}")
+          cp dist/feeds/*.json feed/
+          cd feed && git config user.name "vexora-release" && git config user.email "release@users.noreply.github.com"
+          git add -A && git commit -m "VEXORA $(cat ../VERSION) (${{ steps.ch.outputs.channel }})" && git push
+      - name: Offline bundle
+        working-directory: apps/api
+        run: uv run python ../../release/release.py bundle --version "$(cat ../../VERSION)"
+      - name: Release notes
+        run: |
+          V=$(cat VERSION)
+          awk -v h="## [$V]" 'index($0, h) == 1 {f=1; next} /^## / {f=0} f' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: VEXORA AI-CARES CIT ${{ github.ref_name }}
+          body_path: ${{ runner.temp }}/notes.md
+          prerelease: ${{ steps.ch.outputs.pre }}
+          files: |
+            dist/*/release.json
+            dist/*/vexora-*-offline.tar
