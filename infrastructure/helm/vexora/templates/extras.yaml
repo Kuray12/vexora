@@ -1,0 +1,142 @@
+{{- $root := . -}}
+{{- if .Values.migrations.enabled }}
+# Schema migrations + registry sync + bundled content, before every install / upgrade.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "vexora.fullname" . }}-migrate-{{ .Release.Revision }}
+  labels:
+    {{- include "vexora.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrate
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: {{ .Values.migrations.backoffLimit }}
+  template:
+    metadata:
+      labels:
+        {{- include "vexora.selector" (dict "root" . "component" "migrate") | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext: {{ toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: migrate
+          image: {{ include "vexora.apiImage" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["sh", "-c", "alembic upgrade head && vexora sync-registry && vexora import-sigma-library"]
+          securityContext: {{ toYaml .Values.securityContext | nindent 12 }}
+          env: {{ include "vexora.apiEnv" . | nindent 12 }}
+{{- end }}
+{{- if .Values.ingress.enabled }}
+---
+# One host: /api and /health go to the API, everything else to the web tier.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "vexora.fullname" . }}
+  labels:
+    {{- include "vexora.labels" . | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations: {{ toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  tls:
+    - hosts: [{{ .Values.ingress.host | quote }}]
+      secretName: {{ .Values.ingress.tlsSecretName }}
+  rules:
+    - host: {{ .Values.ingress.host | quote }}
+      http:
+        paths:
+          {{- range $p := list "/api" "/health" }}
+          - path: {{ $p }}
+            pathType: Prefix
+            backend:
+              service: { name: {{ include "vexora.fullname" $root }}-api, port: { name: http } }
+          {{- end }}
+          - path: /
+            pathType: Prefix
+            backend:
+              service: { name: {{ include "vexora.fullname" . }}-web, port: { name: http } }
+{{- end }}
+{{- if .Values.podDisruptionBudget.enabled }}
+{{- range $c := list "api" "web" }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "vexora.fullname" $root }}-{{ $c }}
+  labels:
+    {{- include "vexora.labels" $root | nindent 4 }}
+spec:
+  minAvailable: {{ $root.Values.podDisruptionBudget.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "vexora.selector" (dict "root" $root "component" $c) | nindent 6 }}
+{{- end }}
+{{- end }}
+{{- range $c := list "api" "web" }}
+{{- $cfg := index $root.Values $c }}
+{{- if $cfg.autoscaling.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ include "vexora.fullname" $root }}-{{ $c }}
+  labels:
+    {{- include "vexora.labels" $root | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ include "vexora.fullname" $root }}-{{ $c }}
+  minReplicas: {{ $cfg.autoscaling.minReplicas }}
+  maxReplicas: {{ $cfg.autoscaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: {{ $cfg.autoscaling.targetCPU }} }
+{{- end }}
+{{- end }}
+{{- if .Values.networkPolicy.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "vexora.fullname" . }}-ingress-only
+  labels:
+    {{- include "vexora.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: app.kubernetes.io/component, operator: In, values: [api, web] }
+      - { key: app.kubernetes.io/instance, operator: In, values: [{{ .Release.Name | quote }}] }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.networkPolicy.ingressNamespace }}
+{{- end }}
+{{- if .Values.sandbox.enabled }}
+---
+# The sandbox runner has no network at all: no ingress, no egress (needs a CNI that
+# enforces NetworkPolicy, e.g. Calico or Cilium).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "vexora.fullname" . }}-sandbox-deny-all
+  labels:
+    {{- include "vexora.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "vexora.selector" (dict "root" . "component" "sandbox") | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+{{- end }}

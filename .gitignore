@@ -1,0 +1,39 @@
+# secrets
+.env
+.env.e2e
+.env.*.local
+
+# python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# node / next
+node_modules/
+.next/
+apps/web/test-results/
+apps/web/playwright-report/
+*.tsbuildinfo
+next-env.d.ts
+
+# os / editors
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/launch.json
+!.vscode/tasks.json
+!.vscode/settings.json
+!.vscode/extensions.json
+.idea/
+
+# releases
+dist/
+*.key.pem
+.env.before-*
+
+# backups / local artifacts
+*.dump
+*.tar
+test-results/

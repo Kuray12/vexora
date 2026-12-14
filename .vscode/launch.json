@@ -1,0 +1,125 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "API (FastAPI, auto-reload)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "uvicorn",
+      "args": [
+        "vexora.main:create_app",
+        "--factory",
+        "--reload",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "8000"
+      ],
+      "cwd": "${workspaceFolder}/apps/api",
+      "envFile": "${workspaceFolder}/apps/api/.env",
+      "justMyCode": true,
+      "console": "integratedTerminal",
+      "windows": {
+        "python": "${workspaceFolder}/apps/api/.venv/Scripts/python.exe"
+      },
+      "linux": {
+        "python": "${workspaceFolder}/apps/api/.venv/bin/python"
+      },
+      "osx": {
+        "python": "${workspaceFolder}/apps/api/.venv/bin/python"
+      }
+    },
+    {
+      "name": "Worker (orchestrator, detection, playbooks)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "vexora.cli",
+      "args": [
+        "worker",
+        "--concurrency",
+        "2"
+      ],
+      "cwd": "${workspaceFolder}/apps/api",
+      "envFile": "${workspaceFolder}/apps/api/.env",
+      "justMyCode": true,
+      "console": "integratedTerminal",
+      "windows": {
+        "python": "${workspaceFolder}/apps/api/.venv/Scripts/python.exe"
+      },
+      "linux": {
+        "python": "${workspaceFolder}/apps/api/.venv/bin/python"
+      },
+      "osx": {
+        "python": "${workspaceFolder}/apps/api/.venv/bin/python"
+      }
+    },
+    {
+      "name": "Web (Next.js dev)",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "pnpm dev",
+      "cwd": "${workspaceFolder}/apps/web"
+    },
+    {
+      "name": "Backend tests (pytest)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "pytest",
+      "args": [
+        "-q",
+        "-p",
+        "no:cacheprovider"
+      ],
+      "cwd": "${workspaceFolder}/apps/api",
+      "envFile": "",
+      "justMyCode": true,
+      "console": "integratedTerminal",
+      "windows": {
+        "python": "${workspaceFolder}/apps/api/.venv/Scripts/python.exe"
+      },
+      "linux": {
+        "python": "${workspaceFolder}/apps/api/.venv/bin/python"
+      },
+      "osx": {
+        "python": "${workspaceFolder}/apps/api/.venv/bin/python"
+      }
+    },
+    {
+      "name": "Backend tests: current file",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "pytest",
+      "args": [
+        "-q",
+        "-p",
+        "no:cacheprovider",
+        "${file}"
+      ],
+      "cwd": "${workspaceFolder}/apps/api",
+      "envFile": "",
+      "justMyCode": true,
+      "console": "integratedTerminal",
+      "windows": {
+        "python": "${workspaceFolder}/apps/api/.venv/Scripts/python.exe"
+      },
+      "linux": {
+        "python": "${workspaceFolder}/apps/api/.venv/bin/python"
+      },
+      "osx": {
+        "python": "${workspaceFolder}/apps/api/.venv/bin/python"
+      }
+    }
+  ],
+  "compounds": [
+    {
+      "name": "VEXORA: API + Worker + Web",
+      "configurations": [
+        "API (FastAPI, auto-reload)",
+        "Worker (orchestrator, detection, playbooks)",
+        "Web (Next.js dev)"
+      ],
+      "preLaunchTask": "vexora: prepare (database + migrations)",
+      "stopAll": true
+    }
+  ]
+}

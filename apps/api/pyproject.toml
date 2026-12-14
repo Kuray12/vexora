@@ -1,0 +1,75 @@
+[project]
+name = "vexora-api"
+version = "0.1.0"
+description = "VEXORA AI-CARES CIT API"
+requires-python = ">=3.13"
+dependencies = [
+    "alembic>=1.20.1",
+    "anthropic>=2.10.0",
+    "argon2-cffi>=25.1.0",
+    "asyncpg>=0.32.0",
+    "asyncssh>=2.24.1",
+    "boto3>=1.44.6",
+    "croniter>=7.0.0",
+    "cryptography>=50.0.2",
+    "defusedxml==0.7.1",
+    "fastapi>=0.163.2",
+    "grpcio==1.81.2",
+    "httpx>=0.28.1",
+    "protobuf==6.33.6",
+    "pydantic>=2.14.3",
+    "pydantic-settings>=2.16.3",
+    "pyotp>=2.12.0",
+    "pypdf==7.0.1",
+    "pysigma>=0.11",
+    "pysigma-backend-elasticsearch>=1.1",
+    "pysigma-backend-kusto==1.0.1",
+    "pysigma-backend-splunk==2.1.0",
+    "python-multipart>=0.0.34",
+    "pyyaml==6.0.3",
+    "redis>=8.1.0",
+    "reportlab>=5.1.0",
+    "sqlalchemy[asyncio]>=2.1.9",
+    "uvicorn[standard]>=0.54.0",
+]
+
+[project.scripts]
+vexora = "vexora.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.12.15,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "ruff>=0.17.5",
+    "types-croniter>=6.2.4.20261118",
+]
+
+[tool.uv.build-backend]
+module-name = "vexora"
+module-root = ""
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+# Third-party SKILL.md files are pinned by checksum: never reformat their code blocks.
+extend-exclude = ["vexora/ai_intelligence/skills/community/skills"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "ASYNC", "RUF"]
+ignore = ["S101", "B008"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S105", "S106", "S107"]
+"migrations/versions/**" = ["E501", "S608"]  # static SQL only, no user input
+"vexora/integrations/connectors/tls.py" = ["ASYNC109"]  # signatures fixed by httpcore's network backend interface
+"vexora/reporting/reports/**" = ["RUF001"]  # typographic dashes are intentional in report text

@@ -1,0 +1,15 @@
+VEXORA {{ .Chart.AppVersion }} is deploying as release "{{ .Release.Name }}".
+
+  URL:  https://{{ .Values.ingress.host }}
+
+First administrator (once):
+  kubectl exec -n {{ .Release.Namespace }} deploy/{{ include "vexora.fullname" . }}-api -- \
+    vexora create-superadmin --email you@org.tld --username you --full-name "Your Name"
+
+Checks:
+  kubectl exec -n {{ .Release.Namespace }} deploy/{{ include "vexora.fullname" . }}-api -- vexora audit-verify
+{{- if not .Values.config.trustedProxies }}
+
+WARNING: config.trustedProxies is empty: client IPs in the audit log will be the ingress
+controller's address. Set it to the ingress controller pod CIDR.
+{{- end }}

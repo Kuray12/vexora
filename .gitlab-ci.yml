@@ -1,0 +1,122 @@
+# VEXORA AI-CARES CIT - GitLab CI (equivalent of .github/workflows/ci.yml).
+#
+# Every push and merge request: lint, type-check and test everything that ships, then build
+# the three images. Plus GitLab's built-in secret detection and SAST.
+#
+# Runner requirements:
+#   * any Docker executor for the api / web jobs;
+#   * the "images" job uses Docker-in-Docker and needs a runner with `privileged = true`.
+#     No such runner? Set the CI/CD variable DOCKER_BUILDS=disabled to skip it.
+# Air-gapped GitLab: mirror the images below (python, node, postgres, docker) into your
+# registry and point the `image:` / `services:` entries at the mirror; the security scanners
+# also need their analyzer images (or set SAST_DISABLED / SECRET_DETECTION_DISABLED to "true").
+#
+# Secrets: none are needed. The database password below is a throwaway for the CI service only.
+
+stages: [test, build]
+
+include:
+  - template: Jobs/Secret-Detection.gitlab-ci.yml
+  - template: Jobs/SAST.gitlab-ci.yml
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never  # a branch with an open MR runs the MR pipeline only
+    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_TAG
+
+variables:
+  UV_VERSION: "0.12.15"
+  UV_CACHE_DIR: "$CI_PROJECT_DIR/.cache/uv"
+  UV_LINK_MODE: copy
+  PNPM_STORE_DIR: "$CI_PROJECT_DIR/.cache/pnpm"
+
+# --------------------------------------------------------------------------- backend
+api:
+  stage: test
+  image: python:3.13-slim
+  services:
+    - name: postgres:17
+      alias: postgres
+  variables:
+    POSTGRES_USER: vexora
+    POSTGRES_PASSWORD: ci-only-password
+    POSTGRES_DB: vexora_test
+    VEXORA_TEST_DATABASE_URL: postgresql+asyncpg://vexora:ci-only-password@postgres:5432/vexora_test
+  cache:
+    key:
+      files: [apps/api/uv.lock]
+    paths: [.cache/uv]
+  before_script:
+    - pip install --no-cache-dir "uv==${UV_VERSION}"
+    - cd apps/api
+    - uv sync --frozen
+  script:
+    - uv run ruff check vexora tests migrations ../updater ../../release
+    - uv run ruff format --check vexora tests
+    - uv run pytest -q -p no:cacheprovider --junitxml="$CI_PROJECT_DIR/api-junit.xml"
+    - uv run pytest -q -p no:cacheprovider ../updater/tests
+  artifacts:
+    when: always
+    reports:
+      junit: api-junit.xml
+    expire_in: 14 days
+
+# --------------------------------------------------------------------------- detection rules
+# Scheduled pipelines only (CI/CD → Schedules, weekly, variable VEXORA_RULES_CHECK=true): fails
+# when ThreatDefence published new agentic Sigma rules. Refresh them with
+# `python release/update_agentic_rules.py`, review and commit (GitHub opens a PR automatically:
+# .github/workflows/detection-rules.yml).
+detection-rules:
+  stage: test
+  image: python:3.13-slim
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $VEXORA_RULES_CHECK == "true"
+  script:
+    - python release/update_agentic_rules.py --check
+
+# --------------------------------------------------------------------------- frontend
+web:
+  stage: test
+  image: node:24-alpine
+  cache:
+    key:
+      files: [apps/web/pnpm-lock.yaml]
+    paths: [.cache/pnpm]
+  before_script:
+    - corepack enable
+    - cd apps/web
+    - pnpm config set store-dir "$PNPM_STORE_DIR"
+    - pnpm install --frozen-lockfile
+  script:
+    - npx tsc --noEmit
+    - npx eslint src e2e --max-warnings 0
+    - pnpm test
+    - pnpm build
+
+# --------------------------------------------------------------------------- images
+images:
+  stage: build
+  needs: [api, web]
+  image: docker:27.5.1
+  services:
+    - name: docker:27.5.1-dind
+      alias: docker
+  variables:
+    DOCKER_HOST: tcp://docker:2376
+    DOCKER_TLS_CERTDIR: "/certs"
+    DOCKER_TLS_VERIFY: "1"
+    DOCKER_CERT_PATH: "/certs/client"
+  rules:
+    - if: $DOCKER_BUILDS == "disabled"
+      when: never
+    - when: on_success
+  script:
+    - docker build --build-arg VEXORA_VERSION="$(cat VERSION)" --build-context repo=. -t vexora-api:ci apps/api
+    - docker build --build-arg VEXORA_VERSION="$(cat VERSION)" -t vexora-web:ci apps/web
+    - docker build --build-arg VEXORA_VERSION="$(cat VERSION)" -t vexora-updater:ci apps/updater
+    # To publish to the project's container registry, uncomment:
+    # - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+    # - for i in api web updater; do docker tag vexora-$i:ci "$CI_REGISTRY_IMAGE/$i:$CI_COMMIT_SHORT_SHA"; docker push "$CI_REGISTRY_IMAGE/$i:$CI_COMMIT_SHORT_SHA"; done

@@ -1,0 +1,166 @@
+# 10: Maintenance, releases and updates
+
+> One-time setup of GitHub and the nodes: [11-release-pipeline-setup.md](11-release-pipeline-setup.md).
+
+VEXORA runs in the client's environment, and Clarus-IT has **no access to it**. Updates therefore travel one way, from Clarus-IT to the client, and are **pulled by the platform**:
+
+```
+ Clarus-IT                                     Client environment (no inbound access)
+ ─────────                                     ──────────────────────────────────────
+ git tag vX.Y.Z ─► CI release workflow         VEXORA API / worker
+   build images ─► container registry ◄─pull── updater agent ── backup ▸ migrate ▸ switch
+   sign manifest (Ed25519)                        ▲                ▸ health ▸ rollback
+   publish feed ─► https://…/stable.json ◄─────── check (outbound HTTPS, every 6 h)
+   offline bundle ─► delivered by hand ──────────► upload in System & Updates (air-gapped)
+ support bundle ◄── sent by the client administrator ◄── Download support bundle
+```
+
+**What the client needs**
+- Outbound HTTPS to the feed URL and to the container registry. Nothing inbound.
+- **Air-gapped clients:** neither. They use offline bundles.
+
+## 1. What the client sees: Administration → System & Updates
+
+- **Version panel:** the running version, the channel, and the last check. **Check for updates** contacts the feed now.
+- **Update available:** version, severity (security / bugfix / feature), release notes and the upgrade path. **Install** asks the updater to install it.
+- **Update history:** every install with its steps (verify, images, backup, migrate, switch, health) and, if it failed, the rollback.
+- **Update policy:**
+  - channel (`stable` / `beta`);
+  - install automatically: never / security releases only / all releases;
+  - maintenance window (UTC).
+
+  Automatic installs need the updater running and happen only inside the window.
+- **Offline update:** upload the signed `.tar` bundle supplied by Clarus-IT.
+- **Download support bundle:** for bug reports (section 5).
+
+The footer shows the running version on every page.
+
+## 2. Why an update can be trusted
+
+**Signed releases**
+- Every release is a manifest signed with the Clarus-IT **Ed25519 release key**.
+- The manifest pins each image by **image ID** (the sha256 of its configuration), so a tag that was moved or tampered with in a registry is refused.
+- The public key ships **inside the image** (`apps/api/vexora/core/system/release_keys/*.pub`). Changing the feed URL cannot make a platform accept foreign releases.
+
+**Independent checks**
+- The API verifies the signature, and so does the **updater, independently**.
+- The updater also checks: the version is newer, the upgrade path (`min_upgrade_from`), and that each pulled or loaded image ID equals the signed one.
+- Unsigned or unknown-key entries in a feed are listed as "ignored untrusted releases" and are never offered.
+
+## 3. How an update is installed: the updater agent
+
+The updater (`apps/updater`) is an opt-in compose service. It is the only component with Docker access and it has no network ports:
+
+```bash
+docker compose --profile updater up -d updater
+```
+
+| Step | What happens | On failure |
+|---|---|---|
+| verify | Signature, version, upgrade path | Nothing changed |
+| images | `docker pull` (or `docker load` of the offline bundle); IDs must match | Nothing changed |
+| backup | `pg_dump` into the `updates` volume (last 5 kept) | Nothing changed |
+| migrate | Alembic with the **new** image while the old containers keep serving | `.env` restored; the old version keeps running |
+| switch | api, worker, web recreated on the new images | Rollback |
+| health | The API must be healthy on the new image within 4 min | Rollback |
+| rollback | Previous images restored | If the previous version is not healthy either, the backup is restored |
+
+The updater changes only the image lines and `VEXORA_VERSION` in `.env`; all other settings and secrets stay as they are. The API and updater communicate only through files in the shared `updates` volume.
+
+**If a client does not allow a Docker-socket container**
+- Run the same procedure from the host: `python3 apps/updater/updater.py apply <job.json>` (needs python3 with cryptography and the docker CLI).
+- Or apply the release manually: pull the images, set the image lines in `.env`, then `docker compose run --rm migrate` and `docker compose up -d`.
+- The page still shows available updates.
+
+**Kubernetes:** use GitOps (Argo CD / Flux) or `helm upgrade` with the image tags of the release. The chart's pre-upgrade hook runs the migrations.
+
+## 4. Releasing (Clarus-IT)
+
+**Versioning:** [SemVer](https://semver.org).
+- **PATCH (x.y.Z):** bug and security fixes only, safe for automatic installation.
+- **MINOR (x.Y.0):** new features, backward compatible.
+- **MAJOR:** breaking change; set `min_upgrade_from` and describe the path.
+
+**Source of truth**
+- The single source of the version is `VERSION`. It is baked into the images (`VEXORA_VERSION`), shown in the API and UI, and checked by the release workflow against the git tag.
+- `CHANGELOG.md` has one section per version. The release tool uses that section as the release notes, and its `Severity:` line (security / bugfix / feature) as the release severity.
+
+**Branches:** `main` (next minor), `release/x.y` (maintained line), `hotfix/<issue>`.
+
+**Routine release**
+1. Merge to `main`, with CI green (`.github/workflows/ci.yml`).
+2. Bump `VERSION`, move the `[Unreleased]` notes under the new version and add `Severity:`.
+3. `git tag vX.Y.Z && git push --tags`. The release workflow then:
+   - builds and pushes the images;
+   - signs the manifest (the key is held in a protected CI environment that needs a reviewer);
+   - updates `stable.json`;
+   - attaches the offline bundle.
+4. Publish `dist/feeds/stable.json` to the update URL. Any static HTTPS host works (S3/CloudFront, nginx, GitHub Pages).
+
+**Hotfix for clients on 1.4.x while `main` is at 1.5**
+1. Branch `hotfix/…` from `release/1.4`, fix, and add a test that reproduces the bug.
+2. Release 1.4.Z with `Severity: bugfix` or `security`.
+3. Merge the fix forward into `main`.
+
+Clients on the security policy receive it automatically in their next window.
+
+**Manual / local equivalent**
+
+```bash
+uv run --directory apps/api python ../../release/release.py build  --version X --registry R --push
+uv run --directory apps/api python ../../release/release.py sign   --version X --key <vault>/vexora-release.key.pem
+uv run --directory apps/api python ../../release/release.py feed   --version X --channel stable
+uv run --directory apps/api python ../../release/release.py bundle --version X
+```
+
+**Release key**
+- Created once with `release.py keygen`.
+- The private key lives offline or in the CI secret store and is **never** in git.
+- The public key is committed to `release_keys/`.
+- **Rotation:** ship a release that trusts both keys, then switch signing.
+
+## 5. Fixing bugs without access: the support bundle
+
+**What the client sends:** the administrator downloads **System & Updates → Download support bundle** and sends it to Clarus-IT support.
+
+**What it contains**
+- Versions and the schema revision.
+- Settings shapes.
+- Updater and update history.
+- Audit-chain status and worker heartbeats.
+- Every connector's health and last error.
+- Failed syncs (3 days), agent-step outcomes and AI-call outcomes.
+
+**What it never contains**
+- Secrets, alert contents or evidence.
+- Values that look like secrets. These are redacted again before zipping, and the administrator can read the JSON before sending it.
+
+**Workflow**
+1. Reproduce the issue from the bundle.
+2. Write a failing test, fix it, and release a PATCH.
+3. The client receives it through the channel.
+
+## 6. Rules that keep updates safe (for developers)
+
+- **Migrations are expand/contract.** A release may only *add* (columns nullable or with defaults, new tables, new indexes). Removing or renaming happens in a later release, once no running version uses the old shape. This is what makes rollback to the previous image safe after a migration.
+- **Never edit a migration that has shipped.** Write a new revision.
+- **Data migrations must be idempotent**, so they can run again after an interrupted update.
+- **Every bug fix ships with a test that fails without it.**
+- **Configuration has defaults.** New settings must not be required at upgrade. New sections of `system_settings` are read with defaults, and unknown keys are ignored.
+- **Bundled content** (Sigma library, analytics, playbooks, community skills) is versioned and re-synced by the migrate step (`vexora import-sigma-library`). Client choices, such as enabled rules and playbooks, are preserved.
+
+## Validation status (this delivery)
+
+**Tested**
+- API: signature binding, tamper and unknown-key refusal, upgrade path, feed check, install request, one install at a time, offline bundle accept/reject, the automatic policy, and support-bundle redaction (backend tests).
+- Updater state machine against a scripted Docker: success, untrusted release, version and upgrade-path refusal, image-ID mismatch, failed migration, unhealthy-version rollback, backup restore (8 tests).
+
+**Run on the lab**
+- `release.py` built 1.0.0 and 1.0.1 images.
+- The lab runs the signed 1.0.0 images.
+- The updater container is running (heartbeat, trusted key, Docker Compose available).
+- The platform verified the signed 1.0.1 feed and offers it.
+
+**Not yet run**
+- The actual install of 1.0.1 on the lab (the UI-driven switch) was not executed in this session; the action needs the operator's approval.
+- The CI workflows have not run yet: the project is not yet in a git repository.
