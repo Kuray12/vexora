@@ -54,6 +54,20 @@ class AbuseIPDBConfig(SyncOptions):
     indicator_threshold: int = Field(default=75, ge=1, le=100)
 
 
+class VirusTotalConfig(SyncOptions):
+    # What is looked up. Each lookup sends the value to VirusTotal. URLs are off by default
+    # because they can carry tokens or personal data in their path or query.
+    check_ips: bool = True
+    check_domains: bool = True
+    check_hashes: bool = True
+    check_urls: bool = False
+    # Public API: 4 lookups/minute and 500/day. Raise both for a premium key.
+    lookups_per_sync: int = Field(default=4, ge=1, le=500)
+    daily_quota: int = Field(default=500, ge=1, le=1_000_000)
+    recheck_hours: int = Field(default=24, ge=1, le=720)
+    malicious_threshold: int = Field(default=3, ge=1, le=100)
+
+
 class NvdConfig(SyncOptions):
     pass
 
@@ -115,6 +129,22 @@ def _sync_fields(interval: int, lookback: int | None = 168) -> list[FieldSpec]:
             ),
         )
     return out
+
+
+def _switch(key: str, label: str, *, default: bool, help_: str | None = None) -> FieldSpec:
+    """Advanced on/off option rendered as a select (current value first)."""
+    on, off = ("true", "false") if default else ("false", "true")
+    return FieldSpec(
+        key,
+        label,
+        "select",
+        required=False,
+        advanced=True,
+        default=on,
+        options=[on, off],
+        option_labels={"true": "Yes", "false": "No"},
+        help=help_,
+    )
 
 
 def _sync(*a, **kw):  # type: ignore[no-untyped-def]
@@ -368,6 +398,81 @@ TI_VENDORS = [
             "Create a free API key at abuseipdb.com.",
             "Allow outbound HTTPS to api.abuseipdb.com.",
             "The blacklist is downloaded at most once per 20 h (free-plan limit).",
+        ],
+    ),
+    VendorSpec(
+        vendor="virustotal",
+        product="virustotal",
+        label="VirusTotal",
+        description="Reputation of IPs, domains, file hashes and (optionally) URLs seen in your "
+        "alerts: engine detections, community score and threat label.",
+        config_model=VirusTotalConfig,
+        credentials_model=ApiKey,
+        fields=[
+            FieldSpec(
+                "api_key",
+                "API key",
+                "password",
+                target="credentials",
+                help="virustotal.com → your profile → API key. Public API: 4 lookups per "
+                "minute and 500 per day; not licensed for commercial use.",
+            ),
+            _switch("check_ips", "Look up public IPs", default=True),
+            _switch("check_domains", "Look up domains", default=True),
+            _switch("check_hashes", "Look up file hashes", default=True),
+            _switch(
+                "check_urls",
+                "Look up URLs",
+                default=False,
+                help_="URLs can contain tokens or personal data; they are sent as-is.",
+            ),
+            FieldSpec(
+                "lookups_per_sync",
+                "Lookups per sync",
+                "number",
+                required=False,
+                advanced=True,
+                default=4,
+                help="Public API: at most 4 per minute. Keep the sync interval at 60 s or more.",
+            ),
+            FieldSpec(
+                "daily_quota",
+                "Daily lookup quota",
+                "number",
+                required=False,
+                advanced=True,
+                default=500,
+            ),
+            FieldSpec(
+                "recheck_hours",
+                "Re-check a value after (hours)",
+                "number",
+                required=False,
+                advanced=True,
+                default=24,
+            ),
+            FieldSpec(
+                "malicious_threshold",
+                "Treat as indicator from (engines flagging malicious)",
+                "number",
+                required=False,
+                advanced=True,
+                default=3,
+            ),
+        ],
+        factory=lambda cfg, cr, kw: ad.VirusTotalSource(api_key=cr.api_key, **kw),
+        endpoint=False,
+        cursor_keys=(),
+        kind="threat_intel",
+        category=IND,
+        sync=_sync,
+        sync_fields=_sync_fields(300, None),
+        setup=[
+            "Copy the API key from your VirusTotal profile.",
+            "Allow outbound HTTPS to www.virustotal.com.",
+            "Only values seen in alerts during the last 7 days are looked up, newest first. "
+            "Private IPs are never sent.",
+            "A value flagged by enough engines becomes an indicator for 7 days.",
         ],
     ),
     VendorSpec(

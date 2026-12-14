@@ -83,7 +83,7 @@ export function PlaybooksView() {
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
         <div className="grid content-start gap-3 lg:grid-cols-2" data-testid="playbook-list">
           {q.isPending ? <LoadingState /> : q.isError ? <ErrorState error={q.error} /> : q.data.map((p) => (
-            <div key={p.id} className="flex flex-col gap-2 rounded-lg border bg-card p-3" data-testid={`playbook-${p.key}`}>
+            <div key={p.id} className="flex min-w-0 flex-col gap-2 rounded-lg border bg-card p-3" data-testid={`playbook-${p.key}`}>
               <div className="flex items-start gap-2">
                 <div className="min-w-0 flex-1">
                   <p className="flex flex-wrap items-center gap-1.5 text-sm font-medium">{p.name}<Badge variant="outline">{p.source === "builtin" ? "VEXORA" : "custom"} v{p.version}</Badge>{p.key.startsWith("owasp-") && <Badge variant="outline" className="gap-1"><ShieldCheck className="size-3" />OWASP</Badge>}</p>
@@ -94,20 +94,23 @@ export function PlaybooksView() {
               <p className="text-[11px] text-subtle">When: {trigger(p)}</p>
               <ol className="flex flex-col gap-0.5 text-xs">
                 {p.definition.steps.map((s) => (
-                  <li key={s.id} className="flex items-center gap-1.5">
-                    {s.kind === "enrich" ? <Search className="size-3 text-muted-foreground" /> : <Zap className="size-3 text-sev-high" />}
-                    {s.title}
-                    {s.kind === "action" && <span className="text-subtle">(approval)</span>}
-                    {s.only_public && <span className="text-subtle">· public only</span>}
-                    {s.only_malicious && <span className="text-subtle">· TI match only</span>}
+                  <li key={s.id} className="flex items-start gap-1.5">
+                    {s.kind === "enrich" ? <Search className="mt-0.5 size-3 shrink-0 text-muted-foreground" /> : <Zap className="mt-0.5 size-3 shrink-0 text-sev-high" />}
+                    <span className="min-w-0">
+                      {s.title}
+                      {s.kind === "action" && <span className="text-subtle"> (approval)</span>}
+                      {s.only_public && <span className="text-subtle"> · public only</span>}
+                      {s.only_malicious && <span className="text-subtle"> · TI match only</span>}
+                    </span>
                   </li>
                 ))}
               </ol>
-              <div className="flex flex-wrap gap-1 border-t pt-2 text-[11px]">
-                {p.readiness.map((r) => r.connectors.length
-                  ? <Badge key={r.step} variant="success">{r.label}: {r.connectors.join(", ")}</Badge>
-                  : <Badge key={r.step} variant="warning">{r.label}: no connector</Badge>)}
-              </div>
+              {/* Only gaps are shown: an action step no connector can carry out. */}
+              {p.readiness.some((r) => !r.connectors.length) && (
+                <div className="flex flex-wrap gap-1 border-t pt-2 text-[11px]">
+                  {p.readiness.filter((r) => !r.connectors.length).map((r) => <Badge key={r.step} variant="warning">{r.label}: no connector</Badge>)}
+                </div>
+              )}
               {p.definition.guidance && <p className="text-[11px] text-muted-foreground">Analyst note: {p.definition.guidance}</p>}
               <Procedure p={p} />
               <p className="text-[11px] text-subtle">{p.runs} run{p.runs === 1 ? "" : "s"}{p.last_run_at && <> · last {formatRelative(p.last_run_at)}</>}</p>

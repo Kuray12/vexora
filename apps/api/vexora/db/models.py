@@ -54,6 +54,7 @@ from vexora.soc_operations.investigations.models import (
     InvestigationEntry,
 )
 from vexora.soc_operations.triage.models import TriagePattern
+from vexora.threat_intelligence.brand.models import BrandLookalike, BrandMonitor
 from vexora.threat_intelligence.detection.models import (
     AnalyticBaseline,
     AnalyticRule,
@@ -74,6 +75,7 @@ from vexora.threat_intelligence.threat_intel.models import (
     IndicatorActor,
     IpReputation,
     ThreatActor,
+    VirusTotalReport,
 )
 from vexora.threat_intelligence.vulnerabilities.models import VulnerabilityFinding
 
@@ -93,6 +95,8 @@ __all__ = [
     "Base",
     "BlocklistEntry",
     "BlocklistFeed",
+    "BrandLookalike",
+    "BrandMonitor",
     "Connector",
     "ConnectorSyncJob",
     "CopilotAgentProfile",
@@ -153,6 +157,7 @@ __all__ = [
     "User",
     "UserIdentity",
     "UserRole",
+    "VirusTotalReport",
     "VulnerabilityFinding",
     "WorkerHeartbeat",
 ]

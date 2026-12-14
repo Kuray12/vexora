@@ -8,6 +8,7 @@ import { useMemo, useState } from "react"
 import { AlertStatusBadge, SeverityBadge } from "@/components/soc-operations/alerts/severity-badge"
 import { GraphCanvas, GraphLegend } from "@/components/soc-operations/correlation/graph-canvas"
 import { SeedBar, useSeed } from "@/components/soc-operations/correlation/seed-bar"
+import { VirusTotalReports } from "@/components/threat-intel/virustotal-reports"
 import { PageHeader } from "@/components/layout/page-header"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -18,6 +19,7 @@ import { useAuth } from "@/lib/auth"
 import { hasSeed, seedQuery, type GraphData } from "@/lib/correlation"
 import { formatDateTime, formatRelative } from "@/lib/format"
 import { groupByRule, type GroupNode } from "@/lib/graph-transform"
+import type { VirusTotalReport } from "@/lib/intel"
 import { cn } from "@/lib/utils"
 
 interface EntityProfile {
@@ -27,6 +29,7 @@ interface EntityProfile {
   co_occurring: { id: string; type: string; value: string; shared_alerts: number }[]
   threat_intel: { indicator: { id: string; threat: string | null; confidence: number | null }; source: { name: string } }[] | null
   ip_reputation: { source: string; score: number | null; total_reports: number | null; country: string | null; checked_at: string }[] | null
+  virustotal: VirusTotalReport[] | null
 }
 
 export function AttackGraphView() {
@@ -175,6 +178,9 @@ function NodePanel({ node, hours, onCenter }: { node: GroupNode; hours: number; 
           {p.ip_reputation?.map((r) => (
             <p key={r.source}><span className="text-subtle">{r.source}: </span><span className={(r.score ?? 0) >= 75 ? "font-semibold text-sev-critical" : ""}>{r.score ?? "?"}% abuse confidence</span> · {r.total_reports ?? 0} reports{r.country && <> · {r.country}</>}</p>
           ))}
+          {p.virustotal && p.virustotal.length > 0 && (
+            <div><p className="mb-1 text-subtle">VirusTotal</p><VirusTotalReports reports={p.virustotal} showValue={false} /></div>
+          )}
           {p.top_rules.length > 0 && (
             <div><p className="mb-1 text-subtle">Top rules</p>
               <ul className="space-y-0.5">{p.top_rules.slice(0, 5).map((r) => <li key={r.rule_id ?? r.title} className="line-clamp-1"><span className="font-mono text-subtle">{r.rule_id ?? "—"}</span> {r.title} <span className="text-subtle">×{r.alerts}</span></li>)}</ul></div>

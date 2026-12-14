@@ -28,7 +28,7 @@ distribution, then let your user run Docker without sudo:
 ## 1. Get the source
 
 ```bash
-git clone https://github.com/Kuray12/vexora.git 
+git clone https://github.com/Kuray12/vexora.git
 cd vexora
 ```
 

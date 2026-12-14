@@ -31,6 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from vexora.api.context import Actor
 from vexora.api.errors import AppError, ValidationFailed
+from vexora.automation.response import ir_procedures as irp
 from vexora.automation.response import service as rsvc
 from vexora.automation.response.capabilities import CAPABILITIES
 from vexora.automation.response.models import Playbook, PlaybookRun
@@ -109,7 +110,9 @@ class Step(BaseModel):
             cap = CAPABILITIES.get(self.capability or "")
             if cap is None:
                 raise ValueError(f"unknown capability '{self.capability}'")
-            want = {"host": "host", "ip": "ip", "hash": "file_hash"}.get(cap.target_type)
+            want = {"host": "host", "ip": "ip", "hash": "file_hash", "user": "user"}.get(
+                cap.target_type
+            )
             if want != self.for_each:
                 raise ValueError(f"{cap.key} acts on '{want}' entities, not '{self.for_each}'")
         return self
@@ -143,6 +146,11 @@ IP_TI = _enrich("ip_ti", "Threat intelligence on IPs", "ti.lookup", "ip", only_p
 HOST = _enrich("host", "Host profile", "entity.profile", "host")
 HASH_TI = _enrich("hash_ti", "Threat intelligence on file hashes", "ti.lookup", "file_hash")
 CONTAIN = _act("contain", "Contain the host", "edr.contain_host", "host")
+TRIAGE = _act("triage", "Collect forensic triage", "forensics.collect_triage", "host")
+REVOKE = _act("revoke", "Revoke the user's sessions", "identity.revoke_sessions", "user")
+URL_TI = _enrich("url_ti", "Threat intelligence on URLs", "ti.lookup", "url")
+DOMAIN_TI = _enrich("domain_ti", "Threat intelligence on domains", "ti.lookup", "domain")
+IR_REFS = [irp.NIST, irp.CISA_PLAYBOOKS, irp.SOCFORTRESS]
 
 BUILTIN: list[dict[str, Any]] = [
     {
@@ -170,7 +178,7 @@ BUILTIN: list[dict[str, Any]] = [
     },
     {
         "key": "vx-pb-account-takeover",
-        "version": "1.0.0",
+        "version": "1.1.0",
         "name": "Possible account takeover",
         "description": "A successful login after failures: propose blocking the public source and "
         "containing the host the account logged into.",
@@ -189,13 +197,16 @@ BUILTIN: list[dict[str, Any]] = [
                     params={"duration_minutes": 10080},
                 ),
                 CONTAIN,
+                REVOKE,
             ],
             "guidance": "Confirm with the account owner; reset credentials and sessions.",
+            "procedure": irp.ACCOUNT_COMPROMISE,
+            "references": IR_REFS,
         },
     },
     {
         "key": "vx-pb-malware-contain",
-        "version": "1.0.0",
+        "version": "1.1.0",
         "name": "Malware on an endpoint",
         "description": "Malware detected: profile the host, check the file hash, propose host "
         "containment and a blocklist entry for the hash on every EDR.",
@@ -211,8 +222,11 @@ BUILTIN: list[dict[str, Any]] = [
                 HASH_TI,
                 CONTAIN,
                 _act("block_hash", "Block the file hash", "edr.block_hash", "file_hash"),
+                TRIAGE,
             ],
             "guidance": "Preserve evidence before reimaging; check other hosts for the same hash.",
+            "procedure": irp.MALWARE,
+            "references": IR_REFS,
         },
     },
     {
@@ -241,7 +255,7 @@ BUILTIN: list[dict[str, Any]] = [
     },
     {
         "key": "vx-pb-exfiltration",
-        "version": "1.0.0",
+        "version": "1.1.0",
         "name": "Data exfiltration",
         "description": "Possible exfiltration: propose blocking the public destination and "
         "containing the source host.",
@@ -256,6 +270,8 @@ BUILTIN: list[dict[str, Any]] = [
                 ),
                 CONTAIN,
             ],
+            "procedure": irp.DATA_LOSS,
+            "references": IR_REFS,
         },
     },
     {
@@ -302,6 +318,125 @@ BUILTIN: list[dict[str, Any]] = [
                     only_malicious=True,
                 ),
             ],
+        },
+    },
+]
+
+
+# Incident types from the SOCFortress collection that had no VEXORA playbook yet.
+BUILTIN += [
+    {
+        "key": "vx-pb-phishing",
+        "version": "1.0.0",
+        "name": "Phishing",
+        "description": "Phishing or a malicious e-mail: check the links, domains, attachments "
+        "and senders in threat intelligence; propose blocking only what intelligence confirms.",
+        "definition": {
+            "trigger": {
+                "keywords_any": [
+                    "phish",
+                    "phishing",
+                    "spear phishing",
+                    "credential harvesting",
+                    "malicious url",
+                    "malicious link",
+                    "malicious attachment",
+                    "suspicious email",
+                    "suspicious e-mail",
+                ],
+                "min_severity": "medium",
+            },
+            "steps": [
+                URL_TI,
+                DOMAIN_TI,
+                IP_TI,
+                HASH_TI,
+                _act(
+                    "block_ip",
+                    "Block confirmed-malicious IPs for 7 days",
+                    "network.block_ip",
+                    "ip",
+                    only_public=True,
+                    only_malicious=True,
+                    params={"duration_minutes": 10080},
+                ),
+                _act(
+                    "block_hash",
+                    "Block confirmed-malicious attachments",
+                    "edr.block_hash",
+                    "file_hash",
+                    only_malicious=True,
+                ),
+            ],
+            "max_targets": 10,
+            "guidance": "Find out who clicked or entered credentials before closing: those "
+            "accounts need a session revoke and a password reset.",
+            "procedure": irp.PHISHING,
+            "references": IR_REFS,
+        },
+    },
+    {
+        "key": "vx-pb-ransomware",
+        "version": "1.0.0",
+        "name": "Ransomware",
+        "description": "Encryption activity, a ransom note or backup deletion: profile and "
+        "propose containment of the hosts, block the encryptor hash and collect forensic "
+        "triage.",
+        "definition": {
+            "trigger": {
+                "keywords_any": [
+                    "ransom",
+                    "ransomware",
+                    "ransom note",
+                    "file encryption",
+                    "mass encryption",
+                    "shadow copy",
+                    "shadow copies",
+                    "vssadmin",
+                    "wbadmin",
+                    "bcdedit",
+                    "lockbit",
+                    "blackcat",
+                    "akira",
+                ],
+                "min_severity": "high",
+            },
+            "steps": [
+                HOST,
+                HASH_TI,
+                IP_TI,
+                CONTAIN,
+                _act("block_hash", "Block the encryptor hash", "edr.block_hash", "file_hash"),
+                _act(
+                    "block_ip",
+                    "Block confirmed C2 addresses for 7 days",
+                    "network.block_ip",
+                    "ip",
+                    only_public=True,
+                    only_malicious=True,
+                    params={"duration_minutes": 10080},
+                ),
+                TRIAGE,
+            ],
+            "max_targets": 10,
+            "guidance": "Act fast but keep encrypted hosts powered on, and protect the backups "
+            "first.",
+            "procedure": irp.RANSOMWARE,
+            "references": [irp.CISA_RANSOMWARE, *IR_REFS],
+        },
+    },
+    {
+        "key": "vx-pb-critical-incident",
+        "version": "1.0.0",
+        "name": "Critical incident",
+        "description": "Any critical-severity alert: gather host, IP and indicator context so "
+        "the incident lead starts with evidence. Proposes no action by itself.",
+        "definition": {
+            "trigger": {"min_severity": "critical"},
+            "steps": [HOST, IP_REP, IP_TI, HASH_TI],
+            "guidance": "Escalate to a P1 incident and follow the incident-type procedure.",
+            "procedure": irp.CRITICAL,
+            "references": IR_REFS,
         },
     },
 ]

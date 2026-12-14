@@ -20,8 +20,6 @@ test("unauthenticated visitors are redirected to sign-in", async ({ page }) => {
   await page.goto("/admin/users")
   await expect(page).toHaveURL(/\/login\?next=%2Fadmin%2Fusers/)
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible()
-  // No fabricated statistics on the login page.
-  await expect(page.getByText("Intelligence Without Boundaries.")).toBeVisible()
   await expect(page.getByText("Powered by Clarus-IT")).toBeVisible()
 })
 

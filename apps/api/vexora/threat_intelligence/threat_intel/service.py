@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 import uuid
 from datetime import datetime, timedelta
 from typing import Any
 
+import httpx
 from sqlalchemy import and_, func, literal_column, or_, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,14 +18,22 @@ from vexora.db.base import utcnow
 from vexora.integrations.connectors import tls
 from vexora.integrations.connectors.base import ConnectorError
 from vexora.integrations.connectors.models import Connector, ConnectorSyncJob
-from vexora.threat_intelligence.threat_intel.adapters import IndicatorIn, parse_time
-from vexora.threat_intelligence.threat_intel.models import CveIntel, Indicator
+from vexora.threat_intelligence.threat_intel.adapters import (
+    IndicatorIn,
+    VTQuotaExceeded,
+    normalize,
+    parse_time,
+    vt_gui_url,
+)
+from vexora.threat_intelligence.threat_intel.models import CveIntel, Indicator, VirusTotalReport
 
 log = logging.getLogger("vexora.threat_intelligence.threat_intel")
 
 MAX_PAGES = 50
 INTEL_PAGES = 40  # separate budget for OpenCTI adversary context per run
 OVERLAP = timedelta(minutes=10)
+# Sources that look values up (or download catalogues) instead of paging a feed.
+LOOKUP_PRODUCTS = ("kev", "epss", "nvd", "abuseipdb", "virustotal")
 # Entity type (correlation registry) → indicator types it can match.
 ENTITY_TO_INDICATOR = {
     "ip": ("ip",),
@@ -69,6 +79,8 @@ async def sync(
             await _sync_nvd(db, c, adapter, job)
         elif c.product == "abuseipdb":
             await _sync_abuseipdb(db, c, adapter, job, cfg)
+        elif c.product == "virustotal":
+            await _sync_virustotal(db, c, adapter, job, cfg)
         else:
             # Resume an unfinished backlog with the same filter, from the page where it stopped.
             resume = (c.cursor or {}).get("resume") or None
@@ -105,7 +117,7 @@ async def sync(
             from vexora.threat_intelligence.threat_intel import opencti_intel
 
             await opencti_intel.sync_stages(db, c, adapter, job, job.pages + INTEL_PAGES)
-        if c.product in ("kev", "epss", "nvd", "abuseipdb"):
+        if c.product in LOOKUP_PRODUCTS:
             c.cursor = {**(c.cursor or {}), "since": started.isoformat()}
         c.last_success_at, c.consecutive_failures, c.health, c.last_error = (
             utcnow(),
@@ -597,6 +609,205 @@ async def _sync_abuseipdb(
         cursor["checks_pending"] = max(0, len(todo) - checked)
         await db.commit()
     c.cursor = cursor
+
+
+# --------------------------------------------------------------------------- VirusTotal
+
+# Names that only resolve inside a network: never sent to VirusTotal.
+PRIVATE_SUFFIXES = (
+    ".local",
+    ".lan",
+    ".internal",
+    ".intranet",
+    ".corp",
+    ".home",
+    ".localdomain",
+    ".home.arpa",
+    ".in-addr.arpa",
+    ".ip6.arpa",
+)
+
+
+def _vt_candidate(typ: str, value: str) -> tuple[str, str, str] | None:
+    """(type, key, value) for an entity worth a VirusTotal lookup, or None."""
+    n = normalize(typ, value)
+    if n is None:
+        return None
+    if typ == "ip" and not ipaddress.ip_address(n[2]).is_global:
+        return None
+    if typ == "domain" and n[1].endswith(PRIVATE_SUFFIXES):
+        return None
+    if typ == "url":
+        host = (httpx.URL(n[2]).host or "").lower()
+        try:
+            if not ipaddress.ip_address(host).is_global:
+                return None
+        except ValueError:
+            if not host or "." not in host or host.endswith(PRIVATE_SUFFIXES):
+                return None
+    return n
+
+
+async def _sync_virustotal(
+    db: AsyncSession, c: Connector, adapter: Any, job: ConnectorSyncJob, cfg: Any
+) -> None:
+    """Look up recent alert observables, newest first, within the key's quota."""
+    from vexora.soc_operations.correlation.models import Entity
+
+    now = utcnow()
+    cursor = dict(c.cursor or {})
+    today = now.date().isoformat()
+    used = cursor.get("lookups_today", 0) if cursor.get("day") == today else 0
+    budget = min(cfg.lookups_per_sync, max(0, cfg.daily_quota - used))
+    types = [
+        t
+        for t, on in (
+            ("ip", cfg.check_ips),
+            ("domain", cfg.check_domains),
+            ("file_hash", cfg.check_hashes),
+            ("url", cfg.check_urls),
+        )
+        if on
+    ]
+    todo: list[tuple[str, str, str]] = []
+    if budget and types:
+        fresh = set(
+            (
+                await db.execute(
+                    select(VirusTotalReport.type, VirusTotalReport.key).where(
+                        VirusTotalReport.connector_id == c.id,
+                        VirusTotalReport.checked_at >= now - timedelta(hours=cfg.recheck_hours),
+                    )
+                )
+            ).all()
+        )
+        recent = (
+            await db.execute(
+                select(Entity.type, Entity.value)
+                .where(Entity.type.in_(types), Entity.last_seen >= now - timedelta(days=7))
+                .order_by(Entity.last_seen.desc())
+                .limit(5000)
+            )
+        ).all()
+        seen: set[tuple[str, str]] = set()
+        for typ, value in recent:
+            n = _vt_candidate(typ, value)
+            if n and (n[0], n[1]) not in fresh and (n[0], n[1]) not in seen:
+                seen.add((n[0], n[1]))
+                todo.append(n)
+    looked_up = 0
+    quota_hit = False
+    for typ, key, value in todo[:budget]:
+        try:
+            report = await adapter.lookup(typ, value)
+        except VTQuotaExceeded:
+            quota_hit = True
+            break
+        looked_up += 1
+        row = {
+            "connector_id": c.id,
+            "type": typ,
+            "key": key,
+            "value": value[:2048],
+            "malicious": None,
+            "suspicious": None,
+            "harmless": None,
+            "undetected": None,
+            "reputation": None,
+            "label": None,
+            "tags": [],
+            "country": None,
+            "owner": None,
+            "last_analysis_at": None,
+            **report,
+            "checked_at": now,
+        }
+        stmt = insert(VirusTotalReport).values(row)
+        await db.execute(
+            stmt.on_conflict_do_update(
+                index_elements=["connector_id", "type", "key"],
+                set_={
+                    k: getattr(stmt.excluded, k)
+                    for k in row
+                    if k not in ("connector_id", "type", "key")
+                },
+            )
+        )
+        malicious = report.get("malicious") or 0
+        if malicious >= cfg.malicious_threshold:
+            engines = sum(
+                report.get(k) or 0 for k in ("malicious", "suspicious", "harmless", "undetected")
+            )
+            label = f", {report['label']}" if report.get("label") else ""
+            await upsert_indicators(
+                db,
+                c.id,
+                [
+                    IndicatorIn(
+                        typ,
+                        key,
+                        value,
+                        threat=f"VirusTotal: {malicious}/{engines} engines malicious{label}",
+                        tags=report.get("tags") or [],
+                        confidence=min(100, round(100 * malicious / engines)) if engines else None,
+                        source_ref=f"virustotal/{typ}/{key}"[:512],
+                        last_seen=report.get("last_analysis_at"),
+                        expires_at=now + timedelta(days=7),
+                    )
+                ],
+            )
+        await db.commit()
+    job.fetched += looked_up
+    cursor.update(
+        day=today,
+        lookups_today=used + looked_up,
+        lookups_last_run=looked_up,
+        pending=max(0, len(todo) - looked_up),
+    )
+    if quota_hit:
+        cursor["quota_exceeded_at"] = now.isoformat()
+    c.cursor = cursor
+
+
+async def virustotal_for(db: AsyncSession, entities: list[dict[str, str]]) -> list[dict[str, Any]]:
+    """Stored VirusTotal reports for these entities (no lookup is made here)."""
+    keys = {
+        (n[0], n[1])
+        for e in entities
+        if e.get("type") in ("ip", "domain", "url", "file_hash")
+        and (n := normalize(e["type"], e.get("value")))
+    }
+    if not keys:
+        return []
+    rows = (
+        await db.execute(
+            select(VirusTotalReport, Connector.name)
+            .join(Connector, Connector.id == VirusTotalReport.connector_id)
+            .where(tuple_(VirusTotalReport.type, VirusTotalReport.key).in_(list(keys)))
+            .order_by(VirusTotalReport.malicious.desc().nulls_last())
+        )
+    ).all()
+    return [
+        {
+            "type": r.type,
+            "value": r.value,
+            "source": name,
+            "found": r.found,
+            "malicious": r.malicious,
+            "suspicious": r.suspicious,
+            "harmless": r.harmless,
+            "undetected": r.undetected,
+            "reputation": r.reputation,
+            "label": r.label,
+            "tags": r.tags,
+            "country": r.country,
+            "owner": r.owner,
+            "last_analysis_at": r.last_analysis_at,
+            "checked_at": r.checked_at,
+            "url": vt_gui_url(r.type, r.value),
+        }
+        for r, name in rows
+    ]
 
 
 async def reputation_for(db: AsyncSession, ips: list[str]) -> list[dict[str, Any]]:

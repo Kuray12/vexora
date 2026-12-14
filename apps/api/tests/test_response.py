@@ -545,6 +545,7 @@ async def test_playbook_without_connector_reports_it_and_api(app, firewall) -> N
         assert {r["capability"]: r["connectors"] for r in mal["readiness"]} == {
             "edr.contain_host": [],
             "edr.block_hash": [],
+            "forensics.collect_triage": [],
         }
         assert (
             await ir.put(f"/api/v1/playbooks/{mal['id']}/enabled", json={"enabled": True})
@@ -560,6 +561,52 @@ async def test_playbook_without_connector_reports_it_and_api(app, firewall) -> N
         contain = next(s for s in run["steps"] if s["id"] == "contain")
         assert "no enabled, validated connector" in contain["items"][0]["skipped"]
         assert run["summary"] == "evidence gathered; no action proposed"
+
+
+async def test_incident_type_playbooks_match_and_carry_procedures(app) -> None:  # type: ignore[no-untyped-def]
+    phish = await _alert(
+        severity="medium",
+        category="phishing",
+        signals=[],
+        entities=[{"type": "url", "value": "https://login-example.invalid/x"}],
+    )
+    ransom = await _alert(severity="high", category="malware", signals=[])
+    async with get_sessionmaker()() as db:
+        (await db.get(Alert, ransom)).title = "Ransomware: shadow copies deleted with vssadmin"
+        (await db.get(Alert, phish)).title = "Phishing e-mail with a credential harvesting link"
+        await db.commit()
+    critical = await _alert(severity="critical", category="other", signals=[])
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as ir:
+        await login(ir, await make_user("incident_responder"))
+        books = {b["key"]: b for b in (await ir.get("/api/v1/playbooks")).json()}
+
+        async def matching(aid: uuid.UUID) -> set[str]:
+            r = await ir.get(f"/api/v1/playbooks/for-alert/{aid}")
+            return {x["key"] for x in r.json()}
+
+        assert "vx-pb-phishing" in await matching(phish)
+        assert "vx-pb-ransomware" in await matching(ransom)
+        assert "vx-pb-ransomware" not in await matching(phish)
+        assert await matching(critical) >= {"vx-pb-critical-incident"}
+        for key in ("vx-pb-phishing", "vx-pb-ransomware", "vx-pb-critical-incident"):
+            d = books[key]["definition"]
+            assert d["procedure"] and d["references"], key
+            assert any("socfortress" in r["url"] for r in d["references"])
+        takeover = books["vx-pb-account-takeover"]
+        assert takeover["version"] == "1.1.0" and takeover["definition"]["procedure"]
+        caps = {r["capability"] for r in takeover["readiness"]}
+        assert "identity.revoke_sessions" in caps  # user-targeted actions are allowed now
+        assert not any(
+            r["capability"].startswith("network.")
+            for r in books["vx-pb-critical-incident"]["readiness"]
+        )
+
+
+def test_user_steps_validate_against_user_capabilities() -> None:
+    ok = pb.Definition.model_validate({"trigger": {}, "steps": [pb.REVOKE]})
+    assert ok.steps[0].for_each == "user"
+    with pytest.raises(ValueError, match="acts on 'user' entities"):
+        pb.Definition.model_validate({"trigger": {}, "steps": [{**pb.REVOKE, "for_each": "host"}]})
 
 
 # --------------------------------------------------------------------------- alert ingestion

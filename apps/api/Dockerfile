@@ -14,11 +14,11 @@ COPY alembic.ini ./
 RUN uv sync --frozen --no-dev
 
 FROM python:3.13-slim AS runtime
-# Release version: set by the release build. Empty for builds from source, which then
-# report "<VERSION>-dev" from the repository VERSION file (copied from the "repo" context).
+# Release version: set by the release build. Empty for builds from source (Quick Install),
+# which then report the repository VERSION file (copied from the "repo" context).
 ARG VEXORA_VERSION=
 LABEL org.opencontainers.image.title="vexora-api"       org.opencontainers.image.vendor="Clarus-IT"       org.opencontainers.image.version="${VEXORA_VERSION}"
-ENV VEXORA_VERSION=${VEXORA_VERSION} PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH="/app/.venv/bin:$PATH"
+ENV VEXORA_VERSION=${VEXORA_VERSION} VEXORA_IMAGE=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH="/app/.venv/bin:$PATH"
 RUN groupadd --system --gid 10001 vexora \
     && useradd --system --uid 10001 --gid vexora --home-dir /app --shell /usr/sbin/nologin vexora \
     && install -d -o vexora -g vexora -m 0700 /sandbox

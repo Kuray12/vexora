@@ -255,10 +255,12 @@ async def entity_profile(
     )
     ti = None
     reputation = None
+    virustotal = None
     if "threat_intel.read" in auth.permissions:
-        from vexora.threat_intelligence.threat_intel.service import matches_for
+        from vexora.threat_intelligence.threat_intel.service import matches_for, virustotal_for
 
         ti = await matches_for(db, [{"type": e.type, "value": e.value}])
+        virustotal = await virustotal_for(db, [{"type": e.type, "value": e.value}])
         if e.type == "ip":
             from vexora.threat_intelligence.threat_intel.service import reputation_for
 
@@ -267,6 +269,7 @@ async def entity_profile(
         **_entity(e),
         "threat_intel": ti,
         "ip_reputation": reputation,
+        "virustotal": virustotal,
         "by_severity": {k: int(v) for k, v in by_sev.items()},
         "unresolved_alerts": int(unresolved or 0),
         "top_rules": [{"rule_id": r, "title": t, "alerts": int(n)} for r, t, n in rules],

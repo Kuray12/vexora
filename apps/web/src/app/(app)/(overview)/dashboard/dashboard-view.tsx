@@ -2,11 +2,12 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
-import { useMemo, useState } from "react"
-import { ArrowUpRight, Check, CircleDashed, EyeOff, GripVertical, Info, Plus, RefreshCw, RotateCcw, SlidersHorizontal, X } from "lucide-react"
+import { useMemo, useState, useSyncExternalStore } from "react"
+import { ArrowUpRight, Check, CircleDashed, EyeOff, GripVertical, Info, LayoutDashboard, LayoutGrid, Plus, RefreshCw, RotateCcw, SlidersHorizontal, X } from "lucide-react"
 import { toast } from "sonner"
 
 import { PageHeader } from "@/components/layout/page-header"
+import { CommandCenter } from "@/components/reporting/dashboard/command-center"
 import { DEFAULT_LAYOUT, inRange, StatusBanner, WIDGET_INDEX, WIDGETS, type LayoutItem, type Size } from "@/components/reporting/dashboard/widgets"
 import { RangePicker, useDashboardRange } from "@/components/reporting/dashboard/range-picker"
 import { Badge } from "@/components/ui/badge"
@@ -21,6 +22,35 @@ import type { DashboardSummary } from "@/lib/types"
 
 const SPAN: Record<Size, string> = { s: "xl:col-span-4 md:col-span-3", m: "xl:col-span-6 md:col-span-6", l: "xl:col-span-12 md:col-span-6" }
 const SIZE_LABEL: Record<Size, string> = { s: "⅓", m: "½", l: "Full" }
+
+type View = "command" | "widgets"
+const VIEW_KEY = "vexora.dashboard.view"
+
+const viewListeners = new Set<() => void>()
+
+/** Command center by default; the customisable widget grid stays one click away. */
+function useDashboardView(): [View, (v: View) => void] {
+  const view = useSyncExternalStore<View>(
+    (cb) => { viewListeners.add(cb); return () => { viewListeners.delete(cb) } },
+    () => (localStorage.getItem(VIEW_KEY) === "widgets" ? "widgets" : "command"),
+    () => "command",
+  )
+  return [view, (v) => { localStorage.setItem(VIEW_KEY, v); viewListeners.forEach((cb) => cb()) }]
+}
+
+function ViewSwitch({ view, onChange }: { view: View; onChange: (v: View) => void }) {
+  const opts: [View, string, typeof LayoutDashboard][] = [["command", "Command center", LayoutDashboard], ["widgets", "Widgets", LayoutGrid]]
+  return (
+    <div className="flex rounded-md border p-0.5" role="radiogroup" aria-label="Dashboard view">
+      {opts.map(([v, label, Icon]) => (
+        <button key={v} type="button" role="radio" aria-checked={view === v} onClick={() => onChange(v)}
+          className={cn("flex items-center gap-1 rounded px-2 py-1 text-xs", view === v ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted")}>
+          <Icon className="size-3.5" aria-hidden />{label}
+        </button>
+      ))}
+    </div>
+  )
+}
 
 export function DashboardView() {
   const { can } = useAuth()
@@ -40,6 +70,7 @@ export function DashboardView() {
   const [draft, setDraft] = useState<LayoutItem[] | null>(null)
   const [dragId, setDragId] = useState<string | null>(null)
   const editing = draft !== null
+  const [view, setView] = useDashboardView()
 
   const layout = useMemo(() => {
     const base = draft ?? saved.data?.widgets ?? DEFAULT_LAYOUT
@@ -92,10 +123,13 @@ export function DashboardView() {
           </>
         ) : (
           <>
+            <ViewSwitch view={view} onChange={setView} />
             <RangePicker />
-            <Button variant="outline" size="sm" onClick={() => setDraft(layout)} disabled={!d}>
-              <SlidersHorizontal className="size-3.5" /> Customize
-            </Button>
+            {view === "widgets" && (
+              <Button variant="outline" size="sm" onClick={() => setDraft(layout)} disabled={!d}>
+                <SlidersHorizontal className="size-3.5" /> Customize
+              </Button>
+            )}
             <Button variant="outline" size="sm" onClick={() => void q.refetch()} disabled={q.isFetching} aria-label="Refresh">
               <RefreshCw className={q.isFetching ? "size-3.5 animate-spin" : "size-3.5"} />
             </Button>
@@ -125,6 +159,7 @@ export function DashboardView() {
             </section>
           )}
 
+          {view === "command" && !editing ? <CommandCenter d={d} /> : (<>
           {editing && (
             <section className="rounded-lg border bg-muted/40 px-4 py-3" aria-label="Customize dashboard">
               <p className="text-xs text-muted-foreground">Drag a card by its handle (or use the arrows) to reorder, pick a width, hide what you do not need. The layout is saved to your account.</p>
@@ -203,6 +238,8 @@ export function DashboardView() {
               Every card is hidden. {editing ? "Add one from the list above." : <button type="button" className="text-primary hover:underline" onClick={() => setDraft(layout)}>Customize the dashboard</button>}
             </p>
           )}
+
+          </>)}
 
           <p className="text-[11px] text-subtle">Updated {formatDateTime(d.generated_at)} · refreshes every minute · alerts and activity are kept 90 days</p>
         </div>

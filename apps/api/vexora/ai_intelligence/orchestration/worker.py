@@ -126,6 +126,19 @@ async def _run_response() -> None:
         log.exception("response cycle crashed")
 
 
+BRAND_EVERY = 60.0  # brand monitoring: discovery, CT and lookalike checks when due
+
+
+async def _run_brand() -> None:
+    from vexora.threat_intelligence.brand import service as brand
+
+    try:
+        async with get_sessionmaker()() as db:
+            await asyncio.wait_for(brand.tick(db), timeout=1200)
+    except Exception:
+        log.exception("brand monitoring cycle crashed")
+
+
 async def run_worker(concurrency: int = 4, poll_seconds: float = 1.0) -> None:
     worker_id = f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:6]}"
     started = utcnow()
@@ -145,6 +158,8 @@ async def run_worker(concurrency: int = 4, poll_seconds: float = 1.0) -> None:
     det_task: asyncio.Task[None] | None = None
     last_resp = 0.0
     resp_task: asyncio.Task[None] | None = None
+    last_brand = 0.0
+    brand_task: asyncio.Task[None] | None = None
     agent_task: asyncio.Task[None] | None = None
     log.info("worker started", extra={"worker_id": worker_id, "concurrency": concurrency})
     while not stop.is_set():
@@ -198,6 +213,9 @@ async def run_worker(concurrency: int = 4, poll_seconds: float = 1.0) -> None:
             if now - last_resp >= RESPONSE_EVERY and (resp_task is None or resp_task.done()):
                 resp_task = asyncio.create_task(_run_response())
                 last_resp = now
+            if now - last_brand >= BRAND_EVERY and (brand_task is None or brand_task.done()):
+                brand_task = asyncio.create_task(_run_brand())
+                last_brand = now
             free_an = MAX_PARALLEL_ANALYSES - len(analysis_tasks)
             if free_an > 0:
                 from vexora.soc_operations.investigations import analysis
@@ -229,6 +247,7 @@ async def run_worker(concurrency: int = 4, poll_seconds: float = 1.0) -> None:
         | sync_tasks
         | analysis_tasks
         | ({det_task} if det_task and not det_task.done() else set())
+        | ({brand_task} if brand_task and not brand_task.done() else set())
     )
     if pending:
         await asyncio.wait(pending, timeout=30)

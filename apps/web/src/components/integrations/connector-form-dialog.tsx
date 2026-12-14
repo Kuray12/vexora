@@ -106,7 +106,7 @@ export function ConnectorFormDialog({ vendor, open, onOpenChange }: {
               <span>On save, VEXORA retrieves the server&apos;s certificate (no credentials sent) and pins its fingerprint.
                 Every later connection must present the same certificate before credentials are sent.</span>
             ) : (
-              <span>Connects to Microsoft cloud endpoints over TLS verified by the system trust store. Read-only access.</span>
+              <span>Connects to the {vendor.label} cloud API over TLS verified by the system trust store. Read-only access.</span>
             )}
           </p>
           {vendor.setup.length > 0 && (

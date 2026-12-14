@@ -194,3 +194,56 @@
     }
   }
 }
+
+/* Sign-in backdrop (components/auth/cyber-backdrop.tsx). */
+.auth-grid {
+  /* 48px cells centred on the viewport, so pulses run exactly on the lines */
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.09) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.09) 1px, transparent 1px);
+  background-size: 48px 48px;
+  background-position: calc(50% + 24px) calc(50% + 24px);
+}
+.auth-pulse-h {
+  animation: auth-pulse-h linear infinite;
+}
+.auth-pulse-v {
+  animation: auth-pulse-v linear infinite;
+}
+@keyframes auth-pulse-h {
+  from {
+    transform: translateX(-10rem);
+  }
+  to {
+    transform: translateX(100vw);
+  }
+}
+@keyframes auth-pulse-v {
+  from {
+    transform: translateY(-10rem);
+  }
+  to {
+    transform: translateY(100vh);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .auth-pulse-h,
+  .auth-pulse-v {
+    display: none;
+  }
+}
+
+/* Dashboard pipeline: dashes flowing along the edges (command-center.tsx). */
+.cc-flow {
+  animation: cc-flow 1.6s linear infinite;
+}
+@keyframes cc-flow {
+  to {
+    stroke-dashoffset: -28;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cc-flow {
+    animation: none;
+  }
+}

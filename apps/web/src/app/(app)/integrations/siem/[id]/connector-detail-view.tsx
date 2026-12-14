@@ -198,7 +198,7 @@ export function ConnectorDetailView() {
                   <code className="font-mono break-all">{`openssl s_client -connect ${host.includes(":") ? host : `${host}:443`} </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256`}</code></p>
                 {manage && <Button variant="outline" size="sm" className="self-start" onClick={() => setRetrust(true)}>Re-trust certificate</Button>}
               </div>
-            ) : <p className="text-xs">{spec && !spec.endpoint ? "Microsoft cloud endpoints, verified by the system trust store" : "System trust store"}</p>}
+            ) : <p className="text-xs">{spec && !spec.endpoint ? `${spec.label} cloud API, verified by the system trust store` : "System trust store"}</p>}
             {c.detected_version && <p className="mt-2 text-[11px] text-subtle">Server version: {c.detected_version}</p>}
           </Panel>
           <Panel title="Credentials">

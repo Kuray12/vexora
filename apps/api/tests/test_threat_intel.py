@@ -267,6 +267,7 @@ async def test_ti_source_lifecycle_matching_and_triage(app, monkeypatch) -> None
             "urlhaus",
             "otx",
             "abuseipdb",
+            "virustotal",
             "nvd",
             "kev",
             "epss",

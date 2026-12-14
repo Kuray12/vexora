@@ -48,6 +48,7 @@ const EVENT_HINT: Record<string, string> = {
   alert_triaged: "When AI triage finishes an alert: outcome, verdict, summary, findings and next steps.",
   case_verdict: "When a case gets a verdict (true/false positive, benign, inconclusive) from the AI or an analyst.",
   incident_opened: "When an incident is opened, by an analyst or automatically.",
+  brand_lookalike: "When Brand Monitoring finds a high-risk lookalike of your domain (new, or newly risky).",
 }
 
 function KindIcon({ kind, size = 28 }: { kind: Kind; size?: number }) {

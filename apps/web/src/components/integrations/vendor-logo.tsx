@@ -11,7 +11,7 @@
 
 import type { SimpleIcon } from "simple-icons"
 import {
-  siAnthropic, siDiscord, siElastic, siFirst, siFortinet, siGraylog, siHuawei, siMinio, siOllama, siPaloaltonetworks, siSplunk, siTelegram,
+  siAnthropic, siDiscord, siElastic, siFirst, siFortinet, siGraylog, siHuawei, siMinio, siOllama, siPaloaltonetworks, siSplunk, siTelegram, siVirustotal,
 } from "simple-icons"
 
 import { cn } from "@/lib/utils"
@@ -29,6 +29,7 @@ const ICONS: Record<string, SimpleIcon> = {
   minio: siMinio,
   telegram: siTelegram,
   discord: siDiscord,
+  virustotal: siVirustotal,
 }
 
 /**
@@ -50,7 +51,7 @@ const NAMES: Record<string, string> = {
   abusech: "abuse.ch", alienvault: "AlienVault OTX", abuseipdb: "AbuseIPDB", cisa: "CISA", first: "FIRST",
   nist: "NIST", anthropic: "Anthropic", ollama: "Ollama", openai_compatible: "OpenAI-compatible",
   minio: "MinIO", s3: "S3", telegram: "Telegram", discord: "Discord", okta: "Okta", velociraptor: "Velociraptor",
-  syslog: "Syslog (CEF / LEEF)",
+  syslog: "Syslog (CEF / LEEF)", virustotal: "VirusTotal",
 }
 
 const MONOGRAM: Record<string, string> = {

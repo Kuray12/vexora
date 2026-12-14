@@ -39,6 +39,7 @@ EVENTS = {
     "alert_triaged": "Alert triaged by AI",
     "case_verdict": "Case verdict (AI or analyst)",
     "incident_opened": "Incident opened",
+    "brand_lookalike": "Brand lookalike domain",
 }
 SEV_ORDER = ["informational", "low", "medium", "high", "critical"]
 SEV_COLOR = {
@@ -80,7 +81,12 @@ class ChannelError(ValueError):
 class Rules(BaseModel):
     model_config = ConfigDict(extra="forbid")
     events: list[str] = Field(
-        default_factory=lambda: ["alert_triaged", "case_verdict", "incident_opened"]
+        default_factory=lambda: [
+            "alert_triaged",
+            "case_verdict",
+            "incident_opened",
+            "brand_lookalike",
+        ]
     )
     min_severity: str = "high"
 

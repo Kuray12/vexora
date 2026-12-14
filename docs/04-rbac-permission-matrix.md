@@ -28,6 +28,7 @@ not exist yet, and the UI marks it *Planned*.
 | `timeline.read` | Timeline | View incident timelines | P5 |
 | `timeline.export` | Timeline | Export timelines | P5 |
 | `threat_intel.read` | Threat intel | View IOC intelligence | P6 |
+| `brand_monitoring.manage` | Threat intel | Manage monitored brands and re-check lookalike domains | P6 |
 | `threat_hunting.execute` | Threat hunting | Run hunting queries | P6 |
 | `vulnerabilities.read` | Vulnerabilities | View vulnerability intelligence | P6 |
 | `detection.read` | Detection | View detection rules | P6 |
@@ -89,6 +90,7 @@ AUD = Auditor · VIEW = Viewer
 | timeline.read | ✓ | | ✓ | ✓ | ✓ | ✓ | ✓ | | ✓ | |
 | timeline.export | ✓ | | ✓ | | ✓ | ✓ | | | | |
 | threat_intel.read | ✓ | | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | | |
+| brand_monitoring.manage | ✓ | | ✓ | | ✓ | ✓ | | ✓ | | |
 | threat_hunting.execute | ✓ | | ✓ | | ✓ | ✓ | | | | |
 | vulnerabilities.read | ✓ | | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | | |
 | detection.read | ✓ | | ✓ | | ✓ | ✓ | | ✓ | | |

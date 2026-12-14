@@ -12,6 +12,7 @@ import {
   Cloud,
   Crosshair,
   Database,
+  Radar,
   FileSearch,
   FileText,
   GitBranch,
@@ -83,6 +84,7 @@ export const NAVIGATION: NavGroup[] = [
     items: [
       { label: "IOC Intelligence", href: "/intel/iocs", icon: Crosshair, anyOf: ["threat_intel.read"], status: "available" },
       { label: "Cyber News", href: "/intel/news", icon: Newspaper, anyOf: ["threat_intel.read"], status: "available" },
+      { label: "Brand Monitoring", href: "/intel/brand", icon: Radar, anyOf: ["threat_intel.read"], status: "available" },
       { label: "Threat Actors", href: "/intel/actors", icon: Target, anyOf: ["threat_intel.read"], status: "available" },
       { label: "Threat Hunting", href: "/hunting", icon: Activity, anyOf: ["threat_hunting.execute"], status: "available" },
       { label: "Vulnerabilities", href: "/vulnerabilities", icon: Bug, anyOf: ["vulnerabilities.read"], status: "available" },

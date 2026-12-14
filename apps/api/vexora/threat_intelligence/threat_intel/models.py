@@ -119,6 +119,32 @@ class IpReputation(Base):
     checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class VirusTotalReport(Base):
+    """Latest VirusTotal lookup of an observable seen in alerts. One row per value per source."""
+
+    __tablename__ = "vt_reports"
+    __table_args__ = (Index("ix_vt_reports_lookup", "type", "key"),)
+
+    connector_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("connectors.id", ondelete="CASCADE"), primary_key=True
+    )
+    type: Mapped[str] = mapped_column(String(16), primary_key=True)  # ip|domain|url|file_hash
+    key: Mapped[str] = mapped_column(String(1024), primary_key=True)  # normalised entity key
+    value: Mapped[str] = mapped_column(String(2048), nullable=False)
+    found: Mapped[bool] = mapped_column(Boolean, nullable=False)  # False: unknown to VirusTotal
+    malicious: Mapped[int | None] = mapped_column(Integer)  # engines, last analysis
+    suspicious: Mapped[int | None] = mapped_column(Integer)
+    harmless: Mapped[int | None] = mapped_column(Integer)
+    undetected: Mapped[int | None] = mapped_column(Integer)
+    reputation: Mapped[int | None] = mapped_column(Integer)  # community score
+    label: Mapped[str | None] = mapped_column(String(255))  # suggested threat label (files)
+    tags: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    country: Mapped[str | None] = mapped_column(String(8))
+    owner: Mapped[str | None] = mapped_column(String(255))  # AS owner / registrar / file name
+    last_analysis_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 ACTOR_KINDS = ("intrusion_set", "threat_actor", "campaign", "malware")
 
 

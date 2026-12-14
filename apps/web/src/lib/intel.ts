@@ -94,4 +94,34 @@ export interface IpReputation {
   checked_at: string
 }
 
+/** Stored VirusTotal lookup of an alert observable (engine counts from its last analysis). */
+export interface VirusTotalReport {
+  type: "ip" | "domain" | "url" | "file_hash"
+  value: string
+  source: string
+  found: boolean
+  malicious: number | null
+  suspicious: number | null
+  harmless: number | null
+  undetected: number | null
+  reputation: number | null
+  label: string | null
+  tags: string[]
+  country: string | null
+  owner: string | null
+  last_analysis_at: string | null
+  checked_at: string
+  url: string
+}
+
+export type VirusTotalVerdict = "malicious" | "suspicious" | "clean" | "unknown"
+
+/** Plain reading of the engine counts: any malicious engine is flagged, none at all is unknown. */
+export function virusTotalVerdict(r: Pick<VirusTotalReport, "found" | "malicious" | "suspicious">): VirusTotalVerdict {
+  if (!r.found) return "unknown"
+  if ((r.malicious ?? 0) > 0) return "malicious"
+  if ((r.suspicious ?? 0) > 0) return "suspicious"
+  return "clean"
+}
+
 export const PRIORITY_VARIANT = { urgent: "critical", high: "high", medium: "warning", low: "info" } as const

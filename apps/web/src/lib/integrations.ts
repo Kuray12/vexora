@@ -223,6 +223,7 @@ export const SEVERITY_ORDER =["critical", "high", "medium", "low", "informationa
 export interface AlertContext {
   threat_intel: import("@/lib/intel").TIMatch[] | null
   ip_reputation: import("@/lib/intel").IpReputation[] | null
+  virustotal: import("@/lib/intel").VirusTotalReport[] | null
   detections: { rule_kind: "library" | "custom" | "analytic"; rule_id: string; title: string; author: string | null; level: string | null; created_alert: boolean; url: string | null; guidance: string[] | null; details: Record<string, unknown> | null; at: string }[]
   entities: { type: string; value: string }[]
   triage: {

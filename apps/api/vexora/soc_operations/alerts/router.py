@@ -371,6 +371,7 @@ async def alert_context(
             )
     ti = None
     reputation = None
+    virustotal = None
     if "threat_intel.read" in auth.permissions:
         from vexora.threat_intelligence.threat_intel.service import matches_for
 
@@ -389,6 +390,9 @@ async def alert_context(
         from vexora.threat_intelligence.threat_intel.service import reputation_for
 
         reputation = await reputation_for(db, [e["value"] for e in ents_all if e["type"] == "ip"])
+        from vexora.threat_intelligence.threat_intel.service import virustotal_for
+
+        virustotal = await virustotal_for(db, ents_all)
     from vexora.threat_intelligence.detection.models import DetectionHit
 
     hits = (
@@ -429,6 +433,7 @@ async def alert_context(
         ],
         "threat_intel": ti,
         "ip_reputation": reputation,
+        "virustotal": virustotal,
         "entities": a.entities,
         "triage": None
         if t is None

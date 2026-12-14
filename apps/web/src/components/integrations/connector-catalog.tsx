@@ -40,7 +40,7 @@ const COPY = {
   },
   threat_intel: {
     title: "Threat Intelligence Sources",
-    description: "Indicator feeds and vulnerability intelligence. Imported indicators are matched against entities from your alerts; nothing from your alerts is sent to these sources.",
+    description: "Indicator feeds and vulnerability intelligence. Imported indicators are matched against entities from your alerts. Feeds send nothing from your alerts; reputation lookups (VirusTotal, AbuseIPDB checks) send only the values they look up.",
     catalog: "Available sources",
     catalogHint: "Choose a source and enter the key it needs. Each source stays disabled until a real connection test passes.",
     empty: "Connect a source above to start importing intelligence.",

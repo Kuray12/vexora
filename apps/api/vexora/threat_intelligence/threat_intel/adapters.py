@@ -1,15 +1,19 @@
 """Threat intelligence source adapters (read-only).
 
 Indicator sources: MISP, OpenCTI, abuse.ch ThreatFox, abuse.ch URLhaus,
-AlienVault OTX. Vulnerability intelligence: CISA KEV, FIRST EPSS. Every
-adapter uses VEXORA's transport rules (verified TLS; certificate pinning for
-on-prem endpoints) and never sends local data to a source except the CVE ids
-EPSS is asked about.
+AlienVault OTX. Reputation lookups: AbuseIPDB, VirusTotal. Vulnerability
+intelligence: CISA KEV, FIRST EPSS, NVD. Every adapter uses VEXORA's transport
+rules (verified TLS; certificate pinning for on-prem endpoints). Local data is
+sent to a source only where its purpose requires it: CVE ids to EPSS/NVD, and
+the observables an administrator opted to have looked up (AbuseIPDB checks,
+VirusTotal).
 """
 
 from __future__ import annotations
 
 import asyncio
+import base64
+import hashlib
 import ipaddress
 import re
 from dataclasses import dataclass, field
@@ -876,3 +880,106 @@ class AbuseIPDBSource(_Source):
             params={"ipAddress": ip, "maxAgeInDays": 90},
         )
         return data.get("data") or {}
+
+
+# ------------------------------------------------------------------ VirusTotal
+
+
+class VTQuotaExceeded(Exception):
+    """VirusTotal answered 429: the key's per-minute or daily quota is used up."""
+
+
+VT_PATHS = {
+    "ip": "ip_addresses",
+    "domain": "domains",
+    "url": "urls",
+    "file_hash": "files",
+}
+
+
+def vt_object_id(typ: str, value: str) -> str:
+    """Path id of an observable in API v3 (URLs: unpadded url-safe base64 of the URL)."""
+    if typ == "url":
+        return base64.urlsafe_b64encode(value.encode()).decode().rstrip("=")
+    return value
+
+
+def vt_gui_url(typ: str, value: str) -> str:
+    kind = {"ip": "ip-address", "domain": "domain", "file_hash": "file"}.get(typ)
+    if kind is None:  # URL reports are addressed by the SHA-256 of the URL
+        return f"https://www.virustotal.com/gui/url/{hashlib.sha256(value.encode()).hexdigest()}"
+    return f"https://www.virustotal.com/gui/{kind}/{value}"
+
+
+def parse_vt(typ: str, body: dict[str, Any]) -> dict[str, Any]:
+    """The fields VEXORA keeps from an API v3 object report."""
+    a = (body.get("data") or {}).get("attributes") or {}
+    stats = a.get("last_analysis_stats") or {}
+    label = ((a.get("popular_threat_classification") or {}).get("suggested_threat_label")) or None
+    owner = a.get("as_owner") or a.get("registrar") or a.get("meaningful_name") or None
+    return {
+        "found": True,
+        "malicious": cm.to_int(stats.get("malicious")) or 0,
+        "suspicious": cm.to_int(stats.get("suspicious")) or 0,
+        "harmless": cm.to_int(stats.get("harmless")) or 0,
+        "undetected": cm.to_int(stats.get("undetected")) or 0,
+        "reputation": cm.to_int(a.get("reputation")),
+        "label": (str(label)[:255] if label else None),
+        "tags": [str(t)[:64] for t in (a.get("tags") or [])][:20],
+        "country": (str(a.get("country"))[:8] if a.get("country") else None),
+        "owner": (str(owner)[:255] if owner else None),
+        "last_analysis_at": parse_time(a.get("last_analysis_date")),
+    }
+
+
+class VirusTotalSource(_Source):
+    """VirusTotal API v3 lookups of observables (IP, domain, URL, file hash).
+
+    VirusTotal has no free indicator feed: this source only looks up values VEXORA has
+    already seen in alerts, so every lookup sends that value to VirusTotal.
+    """
+
+    vendor, product = "virustotal", "virustotal"
+    API = "https://www.virustotal.com"
+
+    def __init__(self, *, api_key: str, transport: httpx.AsyncBaseTransport | None = None) -> None:
+        super().__init__(
+            url=self.API,
+            headers={"x-apikey": api_key, "Accept": "application/json"},
+            transport=transport,
+        )
+
+    async def test_connection(self) -> TestResult:
+        # Looks up a well-known public resolver (no customer data); costs one request.
+        checks, body = await self._probe("/api/v3/ip_addresses/8.8.8.8", label="API key accepted")
+        if body is None:
+            return TestResult(False, checks)
+        ok = isinstance(body, dict) and "data" in body
+        checks.append(
+            CheckResult(
+                "auth",
+                "API key accepted",
+                ok,
+                "lookup endpoint readable" if ok else str(body.get("error"))[:200],
+            )
+        )
+        return TestResult(ok, checks)
+
+    async def lookup(self, typ: str, value: str) -> dict[str, Any]:
+        """Report for one observable; ``{"found": False}`` when VirusTotal does not know it."""
+        path = f"/api/v3/{VT_PATHS[typ]}/{vt_object_id(typ, value)}"
+        r = await self.request("GET", path)
+        if r.status_code == 404:
+            return {"found": False}
+        if r.status_code == 429:
+            raise VTQuotaExceeded("VirusTotal quota exceeded")
+        if r.status_code in (401, 403):
+            raise ConnectorError(
+                f"VirusTotal lookup: HTTP {r.status_code} (API key rejected or not permitted)"
+            )
+        if r.status_code >= 400:
+            raise ConnectorError(f"VirusTotal lookup: {self.error(r)}")
+        try:
+            return parse_vt(typ, r.json())
+        except ValueError as exc:
+            raise ConnectorError("VirusTotal lookup: response is not JSON") from exc

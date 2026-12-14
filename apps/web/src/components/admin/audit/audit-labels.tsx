@@ -61,6 +61,7 @@ export const AUDIT_CATEGORIES = [
   "investigations",
   "incidents",
   "hunting",
+  "threat_intel",
   "detection",
   "skills",
   "ai",

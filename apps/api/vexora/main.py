@@ -40,6 +40,7 @@ from vexora.soc_operations.correlation.router import router as correlation_route
 from vexora.soc_operations.incidents.router import router as incidents_router
 from vexora.soc_operations.investigations.router import router as investigations_router
 from vexora.soc_operations.triage.router import router as triage_router
+from vexora.threat_intelligence.brand.router import router as brand_router
 from vexora.threat_intelligence.detection.library_router import router as detection_library_router
 from vexora.threat_intelligence.detection.router import router as detection_router
 from vexora.threat_intelligence.hunting.router import router as hunting_router
@@ -124,6 +125,7 @@ def create_app() -> FastAPI:
         agent_tasks_router,
         knowledge_router,
         news_router,
+        brand_router,
         telegram_router,
         notify_router,
         copilot_router,

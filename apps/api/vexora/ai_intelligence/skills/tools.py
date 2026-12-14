@@ -76,17 +76,27 @@ def _entity_type(kind: str) -> str:
 
 
 async def _ti_lookup(ctx: Context, value: str) -> dict[str, Any]:
-    from vexora.threat_intelligence.threat_intel.service import matches_for
+    from vexora.threat_intelligence.threat_intel.service import matches_for, virustotal_for
 
     kind = indicator_kind(value)
     entities = [{"type": _entity_type(kind), "value": value}]
     if kind == "domain":
         entities.append({"type": "host", "value": value})
     matches = await matches_for(ctx.db, entities)
+    vt = await virustotal_for(ctx.db, entities)
     return {
         "value": value,
         "kind": kind,
         "matched": bool(matches),
+        # Stored VirusTotal lookups (engine counts from the last analysis), if any.
+        "virustotal": [
+            {
+                k: r[k]
+                for k in ("found", "malicious", "suspicious", "harmless", "undetected", "label")
+            }
+            | {"checked_at": r["checked_at"]}
+            for r in vt[:3]
+        ],
         "matches": [
             {
                 "source": m["source"]["name"],

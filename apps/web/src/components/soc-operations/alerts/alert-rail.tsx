@@ -11,6 +11,7 @@ import { AlertStatusBadge, SeverityBadge, type AlertStatus } from "@/components/
 import { StatusControl } from "@/components/soc-operations/alerts/status-control"
 import { InvestigationStatusBadge } from "@/components/soc-operations/investigations/badges"
 import { AddToInvestigationDialog, CreateInvestigationDialog } from "@/components/soc-operations/investigations/investigation-dialogs"
+import { VirusTotalReports } from "@/components/threat-intel/virustotal-reports"
 import { Badge } from "@/components/ui/badge"
 import { RunForm } from "@/components/ai-intelligence/skills/skill-ui"
 import { Button } from "@/components/ui/button"
@@ -183,6 +184,12 @@ export function AlertRail({ alert, onClose, onSelect }: {
                   </li>
                 ))}
               </ul>
+            </Section>
+          )}
+
+          {ctx.data.virustotal && ctx.data.virustotal.length > 0 && (
+            <Section title="VirusTotal">
+              <VirusTotalReports reports={ctx.data.virustotal} />
             </Section>
           )}
 
