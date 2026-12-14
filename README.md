@@ -95,7 +95,7 @@ Step by step, with checks and troubleshooting: **[Quick install](docs/00-quick-i
 ### Docker Compose (standard)
 
 ```bash
-git clone <this repository> vexora && cd vexora
+git clone https://github.com/Kuray12/vexora.git && cd vexora
 
 # 1. Secrets: creates .env with random passwords and the master key (never commit .env)
 python3 infrastructure/scripts/generate_env.py
