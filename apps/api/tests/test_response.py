@@ -391,6 +391,48 @@ async def test_four_eyes_execution_and_reversal(firewall) -> None:  # type: igno
         assert FW.sent("DELETE", "/api/v2/cmdb/firewall/address/vexora-45.33.32.50")
 
 
+async def test_failed_automatic_reversal_backs_off_and_gives_up(firewall) -> None:  # type: ignore[no-untyped-def]
+    """An unreachable firewall must not get a new unblock action every worker cycle."""
+    req_user, approver = await make_user("soc_analyst_l2"), await make_user("soc_manager")
+    path = "/api/v2/cmdb/firewall/address/vexora-45.33.32.51"
+    async with get_sessionmaker()() as db:
+        a = await service.request(
+            db,
+            _actor(req_user),
+            capability="network.block_ip",
+            connector_id=firewall.id,
+            target="45.33.32.51",
+            params={"duration_minutes": 60},
+            reason="brute force source",
+        )
+        await service.review(db, _actor(approver), a, "approve", "ok", {"response.approve"})
+        a = await service.execute(db, _actor(approver), a.id, {"response.execute"})
+        assert a.status == "succeeded" and a.expires_at is not None
+        FW.routes[("DELETE", path)] = (500, {"error": "device busy"})
+        try:
+            for attempt in range(1, service.EXPIRY_MAX_ATTEMPTS + 1):
+                a.expires_at = utcnow() - timedelta(minutes=1)
+                await db.commit()
+                assert await service.expire_due(db) == 1
+                assert await service.expire_due(db) == 0  # not again in the same minute
+                await db.refresh(a)
+                if attempt < service.EXPIRY_MAX_ATTEMPTS:
+                    assert a.expires_at is not None and a.expires_at > utcnow()
+                    assert f"attempt {attempt} failed" in (a.error or "")
+            assert a.expires_at is None and "lift the block manually" in (a.error or "")
+            assert await service.expire_due(db) == 0
+            reversals = (
+                await db.scalars(select(ResponseAction).where(ResponseAction.reverses_id == a.id))
+            ).all()
+            assert len(reversals) == service.EXPIRY_MAX_ATTEMPTS
+            assert {r.status for r in reversals} == {"failed"}
+        finally:
+            FW.routes.pop(("DELETE", path), None)
+        # the device is back: the analyst undoes it by hand and the note clears
+        r = await service.reverse(db, _actor(req_user), a, "device reachable again")
+        assert r.status == "requested"
+
+
 async def test_self_approval_and_plan_change(firewall) -> None:  # type: ignore[no-untyped-def]
     boss = await make_user("super_admin")
     async with get_sessionmaker()() as db:

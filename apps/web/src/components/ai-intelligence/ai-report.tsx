@@ -140,7 +140,7 @@ export function AIReport({ d, showSummary = true, showNextSteps = true }: { d: A
 
       <Tabs defaultValue="overview">
         {tabs.length > 1 && (
-          <TabsList variant="line" className="h-9 w-full justify-start overflow-x-auto border-b">
+          <TabsList variant="line" className="h-auto min-h-9 w-full flex-wrap justify-start border-b">
             {tabs.map((t) => <TabsTrigger key={t.key} value={t.key} className="flex-none px-2.5 text-xs">{t.label}</TabsTrigger>)}
           </TabsList>
         )}

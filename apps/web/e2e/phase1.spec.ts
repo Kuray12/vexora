@@ -29,10 +29,12 @@ test("invalid credentials show a generic error", async ({ page }) => {
   await expect(page).toHaveURL(/\/login/)
 })
 
-test("forgot password explains the real process", async ({ page }) => {
+test("sign-in card shows both logos and no self-service reset link", async ({ page }) => {
   await page.goto("/login")
-  await page.getByRole("button", { name: "Forgot password?" }).click()
-  await expect(page.getByText("Self-service password reset is not configured")).toBeVisible()
+  const logos = page.getByTestId("auth-logos")
+  await expect(logos.getByAltText("VEXORA")).toBeVisible()
+  await expect(logos.getByAltText("Clarus IT")).toBeVisible()
+  await expect(page.getByRole("button", { name: "Forgot password?" })).toHaveCount(0)
 })
 
 test("admin signs in, sees an honest dashboard and signs out", async ({ page, baseURL }) => {

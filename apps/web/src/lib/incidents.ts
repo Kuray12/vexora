@@ -46,9 +46,12 @@ export interface IncidentDetail extends Incident {
   alerts: { id: string; title: string; severity: string; status: string; event_time: string; asset: string | null; rule_id: string | null; direct: boolean }[]
   entities: { id: string; type: string; value: string; alerts: number }[]
   mitre_techniques: string[]
+  kill_chain: { steps: { tactic: string; first_seen: string; alert_ids: string[] }[]; follows_kill_chain_order: boolean; note: string }
   tasks: { id: string; title: string; phase: string; status: "open" | "done" | "cancelled"; assignee: UserRef | null; created_at: string; done_at: string | null }[]
   entries: { id: string; created_at: string; kind: string; body: string | null; data: Record<string, unknown>; author: UserRef | null }[]
   evidence: { id: string; filename: string; description: string | null; size: number; sha256: string; content_type: string; uploaded_by: string; created_at: string }[]
+  response_actions_total: number
+  response_action_groups: { capability: string; target: string; connector: string; by_status: Record<string, number> }[]
   response_actions: {
     id: string; capability: string; target: string; connector: string; status: string; reason: string
     requested_by: string; created_at: string; reviewed_by: string | null; reviewed_at: string | null
@@ -60,4 +63,49 @@ export function duration(seconds: number | null): string {
   if (seconds == null) return "—"
   const d = Math.floor(seconds / 86400), h = Math.floor((seconds % 86400) / 3600), m = Math.floor((seconds % 3600) / 60)
   return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`
+}
+
+export type ResponseActionRow = IncidentDetail["response_actions"][number]
+export const PENDING_ACTION = ["requested", "approved", "executing"] as const
+
+export const actionKey = (a: { capability: string; target: string; connector: string }) =>
+  `${a.capability}\u0000${a.target}\u0000${a.connector}`
+
+/** Response actions grouped by what they did (capability, target, connector); newest group first. */
+export function groupActions(actions: ResponseActionRow[]): {
+  key: string; capability: string; target: string; connector: string
+  latest: ResponseActionRow; attempts: ResponseActionRow[]; failed: number
+}[] {
+  const groups = new Map<string, ResponseActionRow[]>()
+  for (const a of actions) {
+    const key = actionKey(a)
+    groups.set(key, [...(groups.get(key) ?? []), a])
+  }
+  return [...groups.entries()]
+    .map(([key, rows]) => {
+      const attempts = [...rows].sort((x, y) => y.created_at.localeCompare(x.created_at))
+      const latest = attempts[0]
+      return {
+        key, capability: latest.capability, target: latest.target, connector: latest.connector, latest, attempts,
+        failed: attempts.filter((a) => a.status === "failed").length,
+      }
+    })
+    .sort((x, y) => y.latest.created_at.localeCompare(x.latest.created_at))
+}
+
+export const KILL_CHAIN = [
+  "reconnaissance", "resource development", "initial access", "execution", "persistence", "privilege escalation",
+  "defense evasion", "credential access", "discovery", "lateral movement", "collection", "command and control",
+  "exfiltration", "impact",
+] as const
+
+/** Time spent in each lifecycle stage, from the recorded stage timestamps (stages without one are skipped). */
+export function stageDurations(
+  marks: { stage: IncidentStatus; at: string | null }[], end: number,
+): { stage: IncidentStatus; start: number; seconds: number }[] {
+  const known = marks.filter((m) => m.at).map((m) => ({ stage: m.stage, t: Date.parse(m.at!) })).filter((m) => Number.isFinite(m.t))
+  return known.map((m, i) => {
+    const until = i + 1 < known.length ? known[i + 1].t : end
+    return { stage: m.stage, start: m.t, seconds: Math.max(0, (until - m.t) / 1000) }
+  }).filter((s, i, all) => s.seconds > 0 || i === all.length - 1)
 }

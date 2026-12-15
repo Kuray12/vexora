@@ -183,3 +183,69 @@ async def test_incident_lifecycle_escalation_tasks_and_handover(app) -> None:  #
             and "incident.escalate" in logs
             and "incident.handover_export" in logs
         )
+
+
+async def test_incident_response_actions_are_grouped_and_capped(app) -> None:  # type: ignore[no-untyped-def]
+    """A retried action must not hide the others or make the incident page unbounded."""
+    import uuid
+    from datetime import timedelta
+
+    from sqlalchemy import delete
+
+    from vexora.automation.response.models import ResponseAction
+    from vexora.db.base import utcnow
+    from vexora.soc_operations.incidents.router import RESPONSE_ATTEMPTS_SHOWN
+
+    _, ids = await make_run_with_alerts(n_related=1)
+    t = ASGITransport(app=app)
+    async with AsyncClient(transport=t, base_url="http://testserver") as ir:
+        await login(ir, await make_user("incident_responder"))
+        inc = (
+            await ir.post(
+                "/api/v1/incidents", json={"title": "TEST INC actions", "alert_ids": [str(ids[0])]}
+            )
+        ).json()
+        now = utcnow()
+
+        def act(cap: str, status: str, minutes: int) -> ResponseAction:
+            return ResponseAction(
+                id=uuid.uuid4(),
+                capability=cap,
+                connector_name="TEST FW",
+                vendor="fortinet",
+                target_type="ip",
+                target="45.33.32.9",
+                params={},
+                plan={},
+                plan_sha256="a" * 64,
+                dedupe_key=uuid.uuid4().hex,
+                status=status,
+                reason="TEST",
+                alert_id=ids[0],
+                requested_by_label="test",
+                created_at=now - timedelta(minutes=minutes),
+            )
+
+        rows = [act("network.block_ip", "succeeded", 600)]
+        rows += [
+            act("network.unblock_ip", "failed", m) for m in range(RESPONSE_ATTEMPTS_SHOWN + 15)
+        ]
+        async with get_sessionmaker()() as db:
+            db.add_all(rows)
+            await db.commit()
+        try:
+            d = (await ir.get(f"/api/v1/incidents/{inc['id']}")).json()
+            assert set(d["kill_chain"]) >= {"steps", "follows_kill_chain_order", "note"}
+            assert d["response_actions_total"] == len(rows)
+            shown = [a["capability"] for a in d["response_actions"]]
+            assert shown.count("network.unblock_ip") == RESPONSE_ATTEMPTS_SHOWN
+            assert "network.block_ip" in shown  # not buried by the retries
+            groups = {g["capability"]: g["by_status"] for g in d["response_action_groups"]}
+            assert groups == {
+                "network.block_ip": {"succeeded": 1},
+                "network.unblock_ip": {"failed": RESPONSE_ATTEMPTS_SHOWN + 15},
+            }
+        finally:
+            async with get_sessionmaker()() as db:
+                await db.execute(delete(ResponseAction).where(ResponseAction.alert_id == ids[0]))
+                await db.commit()

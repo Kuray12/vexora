@@ -26,7 +26,7 @@ test("incident lifecycle: raise, escalate, tasks, close", async ({ page }) => {
 
   const lifecycle = page.getByTestId("lifecycle")
   await lifecycle.getByRole("button", { name: "Move here" }).first().click() // → acknowledged
-  await expect(lifecycle.getByRole("listitem").nth(1)).toHaveClass(/border-primary/)
+  await expect(lifecycle.getByRole("listitem").nth(1)).toHaveAttribute("aria-current", "step")
 
   await page.getByLabel("New task").fill("E2E: reset the user's password")
   await page.getByRole("button", { name: "Add task" }).click()

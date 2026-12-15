@@ -18,7 +18,7 @@ import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { api, errorLines } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
-import { formatDateTime, formatRelative } from "@/lib/format"
+import { formatDateTime, formatRelative, initials } from "@/lib/format"
 import { useDebounced } from "@/lib/hooks"
 import { STATUS_LABEL, type Investigation, type InvestigationStatus } from "@/lib/investigations"
 import type { Page } from "@/lib/types"
@@ -39,7 +39,7 @@ type Stats = { by_status: Record<InvestigationStatus, number>; queue?: { active:
 
 function Kpi({ icon: Icon, label, value, tone, hint }: { icon: typeof Inbox; label: string; value: number | undefined; tone?: string; hint: string }) {
   return (
-    <div className="rounded-xl border bg-card p-4 shadow-xs">
+    <div className="rounded-lg border bg-card p-4">
       <p className="flex items-center gap-2 text-xs text-muted-foreground"><span className={cn("flex size-7 items-center justify-center rounded-md bg-primary/10 text-primary", tone)}><Icon className="size-3.5" /></span>{label}</p>
       <p className="mt-2.5 text-[26px] leading-none font-semibold tabular">{value ?? "—"}</p>
       <p className="mt-1.5 text-[11px] text-subtle">{hint}</p>
@@ -54,6 +54,10 @@ function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; chi
       {children}
     </button>
   )
+}
+
+const SEV_EDGE: Record<string, string> = {
+  critical: "bg-sev-critical", high: "bg-sev-high", medium: "bg-sev-medium", low: "bg-sev-low",
 }
 
 export function InvestigationsView() {
@@ -113,7 +117,7 @@ export function InvestigationsView() {
         <Kpi icon={Inbox} label="New in 24 h" value={k?.opened_24h} hint="cases opened" />
       </div>
 
-      <div className="overflow-hidden rounded-xl border bg-card shadow-xs">
+      <div className="overflow-hidden rounded-lg border bg-card">
         <div className="flex flex-col gap-2.5 border-b bg-muted/20 p-3">
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex rounded-lg border bg-background p-0.5" role="group" aria-label="Status filter">
@@ -145,7 +149,7 @@ export function InvestigationsView() {
               <div className="overflow-x-auto">
                 <Table data-testid="case-queue">
                   <TableHeader><TableRow>
-                    <TableHead>Case</TableHead><TableHead>Severity</TableHead><TableHead>AI verdict</TableHead><TableHead>Status</TableHead>
+                    <TableHead className="pl-5">Case</TableHead><TableHead>Severity</TableHead><TableHead>Status</TableHead><TableHead>Verdict</TableHead>
                     <TableHead className="text-right">Alerts</TableHead><TableHead>Owner</TableHead><TableHead>Opened</TableHead>
                   </TableRow></TableHeader>
                   <TableBody>
@@ -153,16 +157,25 @@ export function InvestigationsView() {
                       const o = ORIGIN[i.origin ?? "manual"] ?? ORIGIN.manual
                       const v = i.ai_assessment ? AI_ASSESSMENT[i.ai_assessment] : undefined
                       return (
-                        <TableRow key={i.id}>
-                          <TableCell className="max-w-lg py-2.5">
-                            <Link href={`/investigations/${i.id}`} className="line-clamp-1 text-[13px] font-medium hover:underline">{i.title}</Link>
-                            <span className="mt-0.5 flex items-center gap-1.5 text-[11px] text-subtle"><span className="font-mono">{i.ref}</span><span className={cn("rounded border px-1.5 py-px text-[10px] font-medium", o.cls)}>{o.label}</span></span>
+                        <TableRow key={i.id} className="group">
+                          <TableCell className="relative max-w-lg py-3 pl-5">
+                            <span aria-hidden className={cn("absolute inset-y-2 left-0 w-[3px] rounded-r-full", SEV_EDGE[i.severity] ?? "bg-border")} />
+                            <Link href={`/investigations/${i.id}`} className="line-clamp-1 text-[13px] font-medium group-hover:text-primary hover:underline">{i.title}</Link>
+                            <span className="mt-1 flex items-center gap-1.5 text-[11px] text-subtle"><span className="font-mono">{i.ref}</span><span className={cn("rounded border px-1.5 py-px text-[10px] font-medium", o.cls)}>{o.label}</span></span>
                           </TableCell>
                           <TableCell><SeverityBadge severity={i.severity} /></TableCell>
-                          <TableCell>{v ? <span className={cn("rounded-md border px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap", v.chip)}>{v.label}</span> : <span className="text-[11px] text-subtle">—</span>}</TableCell>
-                          <TableCell><span className="flex flex-wrap items-center gap-1"><InvestigationStatusBadge status={i.status} /><VerdictBadge verdict={i.verdict} />{i.verdict_source === "ai" && <span className="rounded border border-violet-500/40 bg-violet-500/10 px-1 text-[10px] font-semibold text-violet-500" title="Concluded by the AI; awaiting analyst confirmation">by AI</span>}</span></TableCell>
-                          <TableCell className="tabular text-right text-xs">{i.alert_count}</TableCell>
-                          <TableCell className="text-xs">{i.assignee?.name ?? <span className="rounded border border-sev-medium/40 bg-sev-medium/10 px-1.5 py-px text-[10px] text-sev-medium">unassigned</span>}</TableCell>
+                          <TableCell><InvestigationStatusBadge status={i.status} /></TableCell>
+                          <TableCell>
+                            {i.verdict ? (
+                              <span className="flex items-center gap-1"><VerdictBadge verdict={i.verdict} />{i.verdict_source === "ai" && <span className="rounded border border-violet-500/40 bg-violet-500/10 px-1 text-[10px] font-semibold text-violet-500" title="Concluded by the AI; awaiting analyst confirmation">by AI</span>}</span>
+                            ) : v ? (
+                              <span className={cn("rounded-md border px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap", v.chip)} title="AI assessment; no analyst verdict yet">AI: {v.label}</span>
+                            ) : <span className="text-[11px] text-subtle">Pending</span>}
+                          </TableCell>
+                          <TableCell className="tabular text-right text-xs font-medium">{i.alert_count}</TableCell>
+                          <TableCell className="text-xs">{i.assignee ? (
+                            <span className="inline-flex items-center gap-1.5"><span className="flex size-5 items-center justify-center rounded-full bg-muted text-[9px] font-semibold">{initials(i.assignee.name)}</span>{i.assignee.name}</span>
+                          ) : <span className="inline-flex items-center gap-1.5 text-muted-foreground"><UserX className="size-3.5 text-subtle" />Unassigned</span>}</TableCell>
                           <TableCell className="text-xs whitespace-nowrap text-muted-foreground" title={formatDateTime(i.created_at)}>{formatRelative(i.created_at)}</TableCell>
                         </TableRow>
                       )

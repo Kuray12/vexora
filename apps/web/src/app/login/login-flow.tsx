@@ -3,7 +3,7 @@
 import { OPEN_KEY } from "@/components/layout/sidebar"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useRouter } from "next/navigation"
-import { ArrowLeft, Eye, EyeOff, Info, KeyRound, Loader2, Mail, ShieldCheck } from "lucide-react"
+import { ArrowLeft, Eye, EyeOff, KeyRound, Loader2, ShieldCheck } from "lucide-react"
 import { useState, useSyncExternalStore, type FormEvent } from "react"
 
 import { AuthLayout } from "@/components/auth/auth-layout"
@@ -90,7 +90,6 @@ function CredentialsStep({ onMfa, onDone }: { onMfa: () => void; onDone: () => v
   const [show, setShow] = useState(false)
   const [busy, setBusy] = useState(false)
   const [errors, setErrors] = useState<string[] | null>(null)
-  const [helpOpen, setHelpOpen] = useState(false)
 
   const providers = useQuery({ queryKey: ["auth", "providers"], queryFn: () => api<Providers>("/auth/providers") })
   const ssoCode = useUrlParam("sso_error")
@@ -142,28 +141,10 @@ function CredentialsStep({ onMfa, onDone }: { onMfa: () => void; onDone: () => v
             </button>
           </div>
         </Field>
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Checkbox id="remember" checked={remember} onCheckedChange={(v) => setRemember(v === true)} />
-            <Label htmlFor="remember" className="text-xs font-normal text-muted-foreground">Remember me</Label>
-          </div>
-          <button type="button" onClick={() => setHelpOpen((o) => !o)} aria-expanded={helpOpen}
-            className="text-xs text-primary hover:underline">
-            Forgot password?
-          </button>
+        <div className="flex items-center gap-2">
+          <Checkbox id="remember" checked={remember} onCheckedChange={(v) => setRemember(v === true)} />
+          <Label htmlFor="remember" className="text-xs font-normal text-muted-foreground">Remember me</Label>
         </div>
-        {helpOpen && (providers.data?.self_service_password_reset ? (
-          <ForgotPassword initial={identifier} />
-        ) : (
-          <div className="flex gap-2 rounded-md border bg-muted/60 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
-            <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-            <p>
-              Self-service password reset is not configured for this installation. Ask your VEXORA
-              administrator to issue a temporary password; you will be asked to change it at your
-              next sign-in.
-            </p>
-          </div>
-        ))}
         <FormError lines={errors} />
         <Button type="submit" disabled={busy} className="h-10 font-semibold shadow-sm">
           {busy && <Loader2 className="size-4 animate-spin" />} Sign in
@@ -189,54 +170,6 @@ function CredentialsStep({ onMfa, onDone }: { onMfa: () => void; onDone: () => v
       <p className="border-t pt-4 text-[11px] leading-relaxed text-subtle">
         Accounts are provisioned by your administrator. Repeated failed sign-ins temporarily lock the account.
       </p>
-    </div>
-  )
-}
-
-/** E-mail reset request. The answer is the same whether or not the account exists. */
-function ForgotPassword({ initial }: { initial: string }) {
-  const [identifier, setIdentifier] = useState(initial)
-  const [busy, setBusy] = useState(false)
-  const [done, setDone] = useState<string | null>(null)
-  const [errors, setErrors] = useState<string[] | null>(null)
-
-  async function send() {
-    if (!identifier.trim()) {
-      setErrors(["Enter your email or username."])
-      return
-    }
-    setBusy(true)
-    setErrors(null)
-    try {
-      const r = await api<{ status: string }>("/auth/password/forgot", { method: "POST", body: { identifier } })
-      setDone(r.status)
-    } catch (err) {
-      setErrors(errorLines(err))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  if (done) {
-    return (
-      <div role="status" className="flex gap-2 rounded-md border bg-muted/60 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
-        <Mail className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-        <p>{done} The link is valid for 30 minutes. Check your spam folder if nothing arrives.</p>
-      </div>
-    )
-  }
-  return (
-    <div className="flex flex-col gap-2 rounded-md border bg-muted/60 px-3 py-3" data-testid="forgot-password">
-      <p className="text-xs text-muted-foreground">We will e-mail you a link to choose a new password.</p>
-      <div className="flex gap-2">
-        <Input aria-label="Email or username for password reset" className="h-9 bg-background" value={identifier}
-          onChange={(e) => setIdentifier(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void send() } }} />
-        <Button type="button" variant="outline" className="h-9" disabled={busy} onClick={() => void send()}>
-          {busy && <Loader2 className="size-4 animate-spin" />} Send link
-        </Button>
-      </div>
-      <FormError lines={errors} />
     </div>
   )
 }

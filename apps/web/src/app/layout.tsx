@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next"
-import { GeistMono } from "geist/font/mono"
-import { GeistSans } from "geist/font/sans"
+import "@fontsource-variable/ibm-plex-sans"
+import "@fontsource/ibm-plex-mono/400.css"
+import "@fontsource/ibm-plex-mono/500.css"
+import "@fontsource/ibm-plex-mono/600.css"
 
 import { Providers } from "@/components/providers"
 
@@ -10,7 +12,7 @@ export const metadata: Metadata = {
   title: { default: "VEXORA AI-CARES CIT", template: "%s · VEXORA" },
   description: "AI-powered SOC intelligence, investigation and response platform.",
   robots: { index: false, follow: false },
-  icons: { apple: "/brand/apple-touch-icon.png" },
+  icons: { icon: [{ url: "/icon.png", type: "image/png", sizes: "64x64" }], apple: "/brand/apple-touch-icon.png" },
 }
 
 export const viewport: Viewport = {
@@ -24,7 +26,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html
       lang="en"
-      className={`${GeistSans.variable} ${GeistMono.variable} dark h-full`}
+      className="dark h-full"
       suppressHydrationWarning
     >
       <body className="min-h-full">

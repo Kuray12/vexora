@@ -3,8 +3,8 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
-import { Bookmark, Plus, Search, X } from "lucide-react"
-import { useMemo, useState, useSyncExternalStore } from "react"
+import { Bookmark, MousePointerClick, Plus, Search, X } from "lucide-react"
+import { useMemo, useState, useSyncExternalStore, type ReactNode } from "react"
 
 import { AlertRail } from "@/components/soc-operations/alerts/alert-rail"
 import { ALERT_STATUSES, AlertStatusBadge, SeverityBadge, STATUS_LABEL } from "@/components/soc-operations/alerts/severity-badge"
@@ -16,7 +16,6 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
-import { StatTile } from "@/components/ui/stat-tile"
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states"
 import { api } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
@@ -52,19 +51,49 @@ function writeViews(v: SavedView[]) {
 }
 
 function Segment({ label, options, value, onChange }: {
-  label: string; options: { value: string | null; label: string }[]; value: string | null; onChange: (v: string | null) => void
+  label: string; options: { value: string | null; label: string; dot?: string }[]; value: string | null; onChange: (v: string | null) => void
 }) {
   return (
-    <div className="flex flex-wrap gap-1" role="group" aria-label={label}>
+    <div className="flex flex-wrap rounded-lg border bg-background p-0.5" role="group" aria-label={label}>
       {options.map((o) => (
         <button key={o.label} type="button" onClick={() => onChange(o.value)} aria-pressed={value === o.value}
-          className={cn("rounded-md px-2.5 py-1 text-xs transition-colors",
-            value === o.value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground")}>
+          className={cn("inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs transition-colors",
+            value === o.value ? "bg-secondary font-medium text-foreground" : "text-muted-foreground hover:text-foreground")}>
+          {o.dot && <span className={cn("size-1.5 rounded-full", o.dot)} aria-hidden />}
           {o.label}
         </button>
       ))}
     </div>
   )
+}
+
+function Cell({ label, value, tone, sub, children }: { label: string; value: number | null | undefined; tone?: string; sub?: string; children?: ReactNode }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-2 px-5 py-4">
+      <p className="text-xs font-medium text-muted-foreground">{label}</p>
+      <p className={cn("text-2xl leading-none font-semibold tabular", tone)}>{value ?? "—"}</p>
+      {children}
+      {sub && <p className="truncate text-[11px] text-muted-foreground">{sub}</p>}
+    </div>
+  )
+}
+
+function Bar({ parts }: { parts: { key: string; n: number; cls: string }[] }) {
+  const total = parts.reduce((a, p) => a + p.n, 0)
+  if (!total) return <div className="h-1.5 rounded-full bg-muted" />
+  return (
+    <div className="flex h-1.5 gap-px overflow-hidden rounded-full bg-muted" role="img" aria-label={parts.filter((p) => p.n).map((p) => `${p.n} ${p.key}`).join(", ")}>
+      {parts.filter((p) => p.n).map((p) => <span key={p.key} className={p.cls} style={{ width: `${(p.n / total) * 100}%` }} title={`${p.n} ${p.key}`} />)}
+    </div>
+  )
+}
+
+function Share({ n, total, cls }: { n: number; total: number; cls: string }) {
+  return <div className="h-1.5 overflow-hidden rounded-full bg-muted"><div className={cn("h-full rounded-full", cls)} style={{ width: `${total ? (n / total) * 100 : 0}%` }} /></div>
+}
+
+const STATUS_BAR: Record<string, string> = {
+  new: "bg-primary", investigating: "bg-sev-medium", triaged: "bg-violet-500", resolved: "bg-emerald-500", false_positive: "bg-muted-foreground",
 }
 
 export function AlertsView() {
@@ -131,6 +160,7 @@ export function AlertsView() {
   function removeView(name: string) { writeViews(views.filter((x) => x.name !== name)) }
 
   const s = stats.data
+  const pct = (n: number | undefined) => (s?.total ? `${Math.round(((n ?? 0) / s.total) * 100)}% of all alerts` : undefined)
   return (
     <>
       <PageHeader title="Alerts" description="Alerts ingested from connected SIEM platforms. Source identifiers, timestamps and severity levels are preserved exactly as received." />
@@ -140,53 +170,15 @@ export function AlertsView() {
         </div>
       )}
 
-      <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="alert-stats">
-        <StatTile label="Total" value={s?.total ?? null} hint="all ingested alerts" />
-        <StatTile label="Critical" value={s?.by_severity.critical ?? null} tone="critical" />
-        <StatTile label="High" value={s?.by_severity.high ?? null} tone="high" />
-        <StatTile label="Unresolved" value={s?.unresolved ?? null} tone="warning" hint="new, investigating or triaged" />
-      </div>
-
-      <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border bg-card px-3 py-2 text-xs" aria-label="Saved views">
-        <Bookmark className="size-3.5 text-subtle" />
-        <span className="text-muted-foreground">Saved views</span>
-        {views.length === 0 && <span className="text-subtle italic">None yet. Save the current filters to come back to them later.</span>}
-        {views.map((v) => (
-          <span key={v.name} className="inline-flex items-center rounded-md border">
-            <button type="button" className="px-2 py-0.5 hover:bg-muted" onClick={() => applyView(v)}>{v.name}</button>
-            <button type="button" aria-label={`Delete view ${v.name}`} className="border-l px-1 py-0.5 text-subtle hover:text-foreground" onClick={() => removeView(v.name)}><X className="size-3" /></button>
-          </span>
-        ))}
-        {naming === null ? (
-          <Button size="xs" variant="outline" className="border-dashed" onClick={() => setNaming("")}><Plus className="size-3" /> Save current view</Button>
-        ) : (
-          <form className="flex items-center gap-1" onSubmit={(e) => { e.preventDefault(); if (naming.trim()) saveView(naming.trim()) }}>
-            <Input autoFocus aria-label="View name" placeholder="View name" className="h-7 w-40 text-xs" maxLength={40} value={naming} onChange={(e) => setNaming(e.target.value)} />
-            <Button size="xs" type="submit" disabled={!naming.trim()}>Save</Button>
-            <Button size="xs" variant="ghost" type="button" onClick={() => setNaming(null)}>Cancel</Button>
-          </form>
-        )}
-      </div>
-
-      <div className="mb-3 flex flex-col gap-2 rounded-lg border bg-card p-2 lg:flex-row lg:flex-wrap lg:items-center">
-        <Segment label="Severity filter" value={severity} onChange={(v) => reset(() => setSeverity(v))}
-          options={[{ value: null, label: "All severities" }, ...SEVERITY_ORDER.map((x) => ({ value: x, label: SEV_LABEL[x] }))]} />
-        <span className="hidden h-5 w-px bg-border lg:block" />
-        <Segment label="Status filter" value={status} onChange={(v) => reset(() => setStatus(v))}
-          options={[{ value: null, label: "All statuses" }, ...ALERT_STATUSES.map((x) => ({ value: x, label: STATUS_LABEL[x] }))]} />
-        <div className="flex items-center gap-2 lg:ml-auto">
-          {connector && (
-            <span className="flex items-center gap-1 text-xs">
-              <Badge variant="outline">{connectors.data?.find((c) => c.id === connector)?.name ?? "connector"}</Badge>
-              <Button variant="ghost" size="icon-xs" aria-label="Clear connector filter" onClick={() => reset(() => setConnector(null))}><X className="size-3" /></Button>
-            </span>
-          )}
-          <div className="relative w-full lg:w-56">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-subtle" aria-hidden />
-            <Input aria-label="Search alerts" placeholder="Search title, rule, asset" className="h-8 pl-8 text-xs" value={q} onChange={(e) => reset(() => setQ(e.target.value))} />
-          </div>
-          <span className="text-xs whitespace-nowrap text-subtle tabular">{alerts.data?.total ?? 0} total</span>
-        </div>
+      <div className="mb-5 grid grid-cols-2 divide-x overflow-hidden rounded-lg border bg-card lg:grid-cols-4 [&>*:nth-child(n+3)]:border-t lg:[&>*:nth-child(n+3)]:border-t-0" data-testid="alert-stats">
+        <Cell label="Total" value={s?.total} sub={s ? SEVERITY_ORDER.filter((x) => s.by_severity[x]).map((x) => `${s.by_severity[x]} ${SEV_LABEL[x].toLowerCase()}`).join(" · ") || "all ingested alerts" : "all ingested alerts"}>
+          <Bar parts={SEVERITY_ORDER.map((x) => ({ key: SEV_LABEL[x], n: s?.by_severity[x] ?? 0, cls: DOT[x] }))} />
+        </Cell>
+        <Cell label="Critical" value={s?.by_severity.critical ?? (s ? 0 : null)} tone={s?.by_severity.critical ? "text-sev-critical" : undefined} sub={pct(s?.by_severity.critical)} />
+        <Cell label="High" value={s?.by_severity.high ?? (s ? 0 : null)} tone={s?.by_severity.high ? "text-sev-high" : undefined} sub={pct(s?.by_severity.high)} />
+        <Cell label="Unresolved" value={s?.unresolved} tone={s?.unresolved ? "text-sev-medium" : undefined} sub="new, investigating or triaged">
+          <Bar parts={ALERT_STATUSES.map((x) => ({ key: STATUS_LABEL[x], n: s?.by_status[x] ?? 0, cls: STATUS_BAR[x] ?? "bg-muted-foreground" }))} />
+        </Cell>
       </div>
 
       {selected.size > 0 && canBulk && (
@@ -207,44 +199,87 @@ export function AlertsView() {
         onClose={() => { setInvDialog(null); setSelected(new Set()) }} />}
       {invDialog === "add" && <AddToInvestigationDialog alertIds={[...selected]} onClose={() => { setInvDialog(null); setSelected(new Set()) }} />}
 
-      <div className={cn("grid gap-4", "xl:grid-cols-[minmax(0,1fr)_400px]")}>
-        <div className="min-w-0 rounded-lg border bg-card">
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_400px]">
+        <div className="min-w-0 overflow-hidden rounded-lg border bg-card">
+          <div className="flex flex-col gap-2.5 border-b bg-muted/20 p-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <Segment label="Severity filter" value={severity} onChange={(v) => reset(() => setSeverity(v))}
+                options={[{ value: null, label: "All severities" }, ...SEVERITY_ORDER.map((x) => ({ value: x, label: SEV_LABEL[x], dot: DOT[x] }))]} />
+              <Segment label="Status filter" value={status} onChange={(v) => reset(() => setStatus(v))}
+                options={[{ value: null, label: "All statuses" }, ...ALERT_STATUSES.map((x) => ({ value: x, label: STATUS_LABEL[x] }))]} />
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-xs" aria-label="Saved views">
+              <Bookmark className="size-3.5 text-subtle" />
+              <span className="text-muted-foreground">Saved views</span>
+              {views.length === 0 && naming === null && <span className="text-subtle">none yet</span>}
+              {views.map((v) => (
+                <span key={v.name} className="inline-flex items-center overflow-hidden rounded-full border bg-background">
+                  <button type="button" className="px-2.5 py-0.5 hover:bg-muted" onClick={() => applyView(v)}>{v.name}</button>
+                  <button type="button" aria-label={`Delete view ${v.name}`} className="border-l px-1.5 py-0.5 text-subtle hover:text-foreground" onClick={() => removeView(v.name)}><X className="size-3" /></button>
+                </span>
+              ))}
+              {naming === null ? (
+                <Button size="xs" variant="ghost" className="text-muted-foreground" onClick={() => setNaming("")}><Plus className="size-3" /> Save current view</Button>
+              ) : (
+                <form className="flex items-center gap-1" onSubmit={(e) => { e.preventDefault(); if (naming.trim()) saveView(naming.trim()) }}>
+                  <Input autoFocus aria-label="View name" placeholder="View name" className="h-7 w-40 bg-background text-xs" maxLength={40} value={naming} onChange={(e) => setNaming(e.target.value)} />
+                  <Button size="xs" type="submit" disabled={!naming.trim()}>Save</Button>
+                  <Button size="xs" variant="ghost" type="button" onClick={() => setNaming(null)}>Cancel</Button>
+                </form>
+              )}
+              <div className="ml-auto flex items-center gap-2">
+                {connector && (
+                  <span className="flex items-center gap-1 text-xs">
+                    <Badge variant="outline">{connectors.data?.find((c) => c.id === connector)?.name ?? "connector"}</Badge>
+                    <Button variant="ghost" size="icon-xs" aria-label="Clear connector filter" onClick={() => reset(() => setConnector(null))}><X className="size-3" /></Button>
+                  </span>
+                )}
+                <div className="relative w-64">
+                  <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-subtle" aria-hidden />
+                  <Input aria-label="Search alerts" placeholder="Search title, rule, asset" className="h-8 bg-background pl-8 text-xs" value={q} onChange={(e) => reset(() => setQ(e.target.value))} />
+                </div>
+                <span className="whitespace-nowrap text-subtle tabular">{(alerts.data?.total ?? 0).toLocaleString()} matching</span>
+              </div>
+            </div>
+          </div>
           {alerts.isPending ? <LoadingState /> : alerts.isError ? <ErrorState error={alerts.error} onRetry={() => void alerts.refetch()} /> :
             items.length === 0 ? <EmptyState title={noConnector ? "No alerts: no SIEM connector configured" : "No alerts match these filters"} /> : (
               <>
-                <div className="flex items-center gap-3 border-b px-3 py-2 text-[11px] font-medium tracking-wide text-subtle uppercase">
+                <div className="flex items-center gap-3 border-b bg-muted/30 py-2 pr-4 pl-5 text-xs font-medium text-muted-foreground">
                   {canBulk && <Checkbox aria-label="Select all alerts on this page" checked={allChecked}
                     onCheckedChange={(v) => setSelected(v ? new Set(items.map((a) => a.id)) : new Set())} />}
                   <span className="flex-1">Alert</span>
-                  <span className="hidden w-48 sm:block">Severity · Status</span>
-                  <span className="w-24 text-right">Time</span>
+                  <span className="hidden w-52 text-right sm:block">Severity · Status</span>
+                  <span className="w-20 text-right">Time</span>
                 </div>
                 <ul className="divide-y" data-testid="alert-list">
                   {items.map((a) => (
-                    <li key={a.id} className={cn("flex items-center gap-3 px-3 py-2.5 transition-colors hover:bg-muted/50", focus === a.id && "bg-muted/70")}>
+                    <li key={a.id} className={cn("relative flex items-center gap-3 py-2 pr-4 pl-5 transition-colors hover:bg-muted/40", focus === a.id && "bg-primary/5")}>
+                      <span aria-hidden className={cn("absolute inset-y-1.5 left-0 w-[3px] rounded-r-full", DOT[a.severity] ?? "bg-sev-info", focus !== a.id && "opacity-70")} />
                       {canBulk && <Checkbox aria-label={`Select ${a.title}`} checked={selected.has(a.id)} onCheckedChange={() => toggle(a.id)} />}
                       <button type="button" onClick={() => open(a)} className="flex min-w-0 flex-1 items-center gap-3 text-left" aria-current={focus === a.id || undefined}>
-                        <span className={cn("size-2 shrink-0 rounded-full", DOT[a.severity] ?? "bg-sev-info")} aria-hidden />
                         <span className="min-w-0 flex-1">
-                          <span className="line-clamp-1 text-[13px] font-medium">{a.title}</span>
-                          <span className="line-clamp-1 font-mono text-[11px] text-muted-foreground">
-                            {a.connector_name ?? a.source_vendor}{a.asset ? ` · ${a.asset}` : ""}{a.rule_id ? ` · rule ${a.rule_id}` : ""}
+                          <span className={cn("line-clamp-1 text-[13px] font-medium", focus === a.id && "text-primary")}>{a.title}</span>
+                          <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
+                            <span className="truncate">{a.connector_name ?? a.source_vendor}</span>
+                            {a.asset && <><span className="text-subtle">·</span><span className="truncate font-mono">{a.asset}</span></>}
+                            {a.rule_id && <><span className="text-subtle">·</span><span className="shrink-0 font-mono text-subtle">rule {a.rule_id}</span></>}
                           </span>
                         </span>
-                        <span className="hidden w-48 shrink-0 flex-wrap items-center justify-end gap-1 sm:flex">
+                        <span className="hidden w-52 shrink-0 flex-wrap items-center justify-end gap-1 sm:flex">
                           {a.triage?.confidence && (
-                            <Badge variant="ai" className="font-mono text-[10px]" title={`AI triage: ${a.triage.verdict ?? ""}, confidence ${a.triage.confidence}`}>{CONF_SHORT[a.triage.confidence] ?? a.triage.confidence}</Badge>
+                            <Badge variant="ai" className="font-mono text-[10px]" title={`AI triage: ${a.triage.verdict ?? ""}, confidence ${a.triage.confidence}`}>AI {CONF_SHORT[a.triage.confidence] ?? a.triage.confidence}</Badge>
                           )}
                           <SeverityBadge severity={a.severity} />
                           <AlertStatusBadge status={a.status} />
                         </span>
-                        <span className="w-24 shrink-0 text-right text-[11px] text-subtle" title={formatDateTime(a.event_time)}>{formatRelative(a.event_time)}</span>
+                        <span className="w-20 shrink-0 text-right text-[11px] whitespace-nowrap text-muted-foreground tabular" title={formatDateTime(a.event_time)}>{formatRelative(a.event_time)}</span>
                       </button>
                     </li>
                   ))}
                 </ul>
-                <div className="flex items-center justify-between border-t px-3 text-xs text-subtle">
-                  <span>Showing {items.length} of {alerts.data.total} alerts</span>
+                <div className="flex items-center justify-between border-t bg-muted/20 px-4 text-xs text-muted-foreground">
+                  <span>Showing {items.length} of {alerts.data.total.toLocaleString()} alerts</span>
                   <Pagination page={page} pageSize={PAGE_SIZE} total={alerts.data.total} onPage={(p) => { setPage(p); setSelected(new Set()) }} />
                 </div>
               </>
@@ -256,9 +291,27 @@ export function AlertsView() {
             {focusAlert ? (
               <AlertRail key={focusAlert.id} alert={focusAlert} onClose={() => setFocus(null)} onSelect={setFocus} />
             ) : (
-              <div className="flex min-h-48 flex-col items-center justify-center rounded-lg border border-dashed bg-card px-6 py-8 text-center">
-                <p className="text-sm font-medium">Select an alert to investigate</p>
-                <p className="mt-1 text-xs text-muted-foreground">The panel shows the triage assessment, related entities, recent related alerts and recommended actions, and lets you update the status.</p>
+              <div className="overflow-hidden rounded-lg border bg-card">
+                <div className="flex flex-col items-center border-b px-6 py-8 text-center">
+                  <span className="mb-3 flex size-11 items-center justify-center rounded-lg border bg-background text-muted-foreground"><MousePointerClick className="size-5" /></span>
+                  <p className="text-sm font-medium">Select an alert to investigate</p>
+                  <p className="mt-1 text-xs text-muted-foreground">The panel shows the triage assessment, related entities, recent related alerts and recommended actions, and lets you update the status.</p>
+                </div>
+                {s && s.total > 0 && (
+                  <div className="p-5">
+                    <p className="mb-3 text-xs font-medium text-muted-foreground">Queue by status</p>
+                    <ul className="space-y-2.5">
+                      {ALERT_STATUSES.map((x) => (
+                        <li key={x}>
+                          <button type="button" onClick={() => reset(() => setStatus(x))} className="group w-full text-left">
+                            <span className="mb-1 flex items-center justify-between text-xs"><span className="text-muted-foreground group-hover:text-foreground">{STATUS_LABEL[x]}</span><span className="font-medium tabular">{(s.by_status[x] ?? 0).toLocaleString()}</span></span>
+                            <Share n={s.by_status[x] ?? 0} total={s.total} cls={STATUS_BAR[x] ?? "bg-muted-foreground"} />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </div>
             )}
           </div>

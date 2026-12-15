@@ -36,6 +36,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## IBM Plex Sans and IBM Plex Mono (SIL Open Font License 1.1)
+
+The web interface's typefaces, installed from npm as `@fontsource-variable/ibm-plex-sans` and `@fontsource/ibm-plex-mono` (Copyright IBM Corp., https://github.com/IBM/plex) and served from the application, not from a third-party CDN.
+
 ## Geist fonts (SIL Open Font License 1.1)
 
 Embedded in PDF reports; see `apps/api/vexora/reporting/reports/assets/fonts/OFL-LICENSE.txt`.

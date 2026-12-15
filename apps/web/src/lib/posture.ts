@@ -7,11 +7,10 @@ export interface PostureFactor {
   points: number
 }
 
-export interface Posture {
-  score: number
-  grade: "Excellent" | "Good" | "Fair" | "At risk"
-  factors: PostureFactor[]
-}
+export type Posture =
+  | { score: number; grade: "Excellent" | "Good" | "Fair" | "At risk"; factors: PostureFactor[] }
+  /** Nothing is monitored yet: an empty installation is not "secure", so there is no score. */
+  | { score: null; grade: "No data"; factors: [] }
 
 // [label, count, points per item, cap]
 type Rule = [string, number, number, number]
@@ -19,9 +18,11 @@ type Rule = [string, number, number, number]
 /**
  * Security posture score (0–100) computed only from open work in this installation.
  * It starts at 100 and loses capped points per open problem; every deduction is listed.
+ * Without an enabled data source there is nothing to measure, so no score is given.
  */
 export function postureScore(s: SocWidgets): Posture {
   const connectors = s.integrations?.connectors ?? []
+  if (!connectors.some((c) => c.enabled)) return { score: null, grade: "No data", factors: [] }
   const rules: Rule[] = [
     ["Critical (P1) incidents open", s.incidents?.open_by_priority.P1 ?? 0, 15, 45],
     ["High (P2) incidents open", s.incidents?.open_by_priority.P2 ?? 0, 5, 20],

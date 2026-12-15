@@ -5,6 +5,12 @@ settings:
   excludeLinksFromLockfile: false
 
 dependencies:
+  '@fontsource-variable/ibm-plex-sans':
+    specifier: 5.3.1
+    version: 5.3.1
+  '@fontsource/ibm-plex-mono':
+    specifier: 5.3.2
+    version: 5.3.2
   '@tanstack/react-query':
     specifier: ^5.108.0
     version: 5.108.0(@types/react@19.3.0)(react@19.3.0)
@@ -20,9 +26,6 @@ dependencies:
   d3-force:
     specifier: 3.0.0
     version: 3.0.0
-  geist:
-    specifier: ^1.9.2
-    version: 1.9.2(next@16.4.6)
   lucide-react:
     specifier: ^1.75.0
     version: 1.75.0(@types/react@19.3.0)(react@19.3.0)
@@ -823,6 +826,14 @@ packages:
 
   /@floating-ui/utils@0.2.12:
     resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
+    dev: false
+
+  /@fontsource-variable/ibm-plex-sans@5.3.1:
+    resolution: {integrity: sha512-q1+RXYULMId4Bi579nef8g5v1frmpfniMguOQrVzENha/xDrXlwP2WNl6hkZuNm0lLfHKHIaxVpZX85TKnaoyw==}
+    dev: false
+
+  /@fontsource/ibm-plex-mono@5.3.2:
+    resolution: {integrity: sha512-FTiS2Eikv25AeMo5qslJhEAV4VWzREQE37VzgXCd3ekccNCGaegEhJdj+rPTvAIxNbshImF1GzOcLFQR9d6T/w==}
     dev: false
 
   /@humanfs/core@0.19.2:
@@ -4956,14 +4967,6 @@ packages:
   /fuzzysort@3.1.0:
     resolution: {integrity: sha512-sR9BNCjBg6LNgwvxlBd0sBABvQitkLzoVY9MYYROQVX/FvfJ4Mai9LsGhDgd8qYdds0bY77VzYd5iuB+v5rwQQ==}
     dev: true
-
-  /geist@1.9.2(next@16.4.6):
-    resolution: {integrity: sha512-UU1x2q5Khob0+i4csFvXk1Ki4DePdu7xISuXyEcj1tzQMg64oN7Kbuy4e5z5QhcUWbbvOMJNs3ZxYQqpsEMV3w==}
-    peerDependencies:
-      next: '>=13.2.0'
-    dependencies:
-      next: 16.4.6(@babel/core@7.29.13)(@playwright/test@1.65.1)(@types/node@20.19.43)(react-dom@19.3.0)(react@19.3.0)
-    dev: false
 
   /generator-function@2.0.1:
     resolution: {integrity: sha512-SFdFmIJi+ybC0vjlHN0ZGVGHc3lgE0DxPAT0djjVg+kjOnSqclqmj0KQ7ykTOLP6YxoqOvuAODGdcHJn+43q3g==}

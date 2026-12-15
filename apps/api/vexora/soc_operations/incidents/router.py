@@ -19,6 +19,7 @@ from vexora.core.identity.models import User
 from vexora.db.base import utcnow
 from vexora.db.session import get_db
 from vexora.soc_operations.alerts.models import Alert
+from vexora.soc_operations.correlation import graph
 from vexora.soc_operations.correlation.models import AlertEntity, Entity
 from vexora.soc_operations.incidents import service
 from vexora.soc_operations.incidents.models import (
@@ -211,6 +212,9 @@ async def _get(db: AsyncSession, iid: uuid.UUID) -> Incident:
     return inc
 
 
+RESPONSE_ATTEMPTS_SHOWN = 20  # per action group on the incident page
+
+
 @router.get("", response_model=Page[IncidentOut])
 async def list_incidents(
     db: DB,
@@ -388,17 +392,48 @@ async def _detail(db: AsyncSession, inc: Incident) -> dict[str, Any]:
             .order_by(IncidentEvidence.created_at)
         )
     ).all()
-    actions = (
-        (
-            await db.scalars(
-                select(ResponseAction)
-                .where(ResponseAction.alert_id.in_(alert_ids))
-                .order_by(ResponseAction.created_at)
+    # Grouped by what was done (capability, target, connector): the newest attempts of each
+    # group plus per-group totals, so a retried action cannot hide the others or grow the page.
+    group_cols = (ResponseAction.capability, ResponseAction.target, ResponseAction.connector_name)
+    actions: list[ResponseAction] = []
+    action_groups: list[dict[str, Any]] = []
+    if alert_ids:
+        in_incident = ResponseAction.alert_id.in_(alert_ids)
+        rn = (
+            func.row_number()
+            .over(partition_by=group_cols, order_by=ResponseAction.created_at.desc())
+            .label("rn")
+        )
+        ranked = select(ResponseAction.id, rn).where(in_incident).subquery()
+        actions = list(
+            (
+                await db.scalars(
+                    select(ResponseAction)
+                    .join(ranked, ranked.c.id == ResponseAction.id)
+                    .where(ranked.c.rn <= RESPONSE_ATTEMPTS_SHOWN)
+                    .order_by(ResponseAction.created_at.desc())
+                )
+            ).all()
+        )
+        for cap, target, conn, st, n in (
+            await db.execute(
+                select(*group_cols, ResponseAction.status, func.count())
+                .where(in_incident)
+                .group_by(*group_cols, ResponseAction.status)
             )
-        ).all()
-        if alert_ids
-        else []
-    )
+        ).all():
+            g = next(
+                (
+                    x
+                    for x in action_groups
+                    if (x["capability"], x["target"], x["connector"]) == (cap, target, conn)
+                ),
+                None,
+            )
+            if g is None:
+                g = {"capability": cap, "target": target, "connector": conn, "by_status": {}}
+                action_groups.append(g)
+            g["by_status"][st] = n
     return {
         **(await _out(db, [inc]))[0].model_dump(),
         "investigations": [
@@ -429,6 +464,8 @@ async def _detail(db: AsyncSession, inc: Incident) -> dict[str, Any]:
             {"id": e.id, "type": e.type, "value": e.value, "alerts": int(n)} for e, n in ents
         ],
         "mitre_techniques": mitre,
+        # source rules' MITRE tactics in order of first appearance (rule-based, not proof)
+        "kill_chain": graph.tactic_sequence(list(alerts)),
         "tasks": [
             {
                 "id": t.id,
@@ -466,6 +503,8 @@ async def _detail(db: AsyncSession, inc: Incident) -> dict[str, Any]:
             for v in evidence
         ],
         # approval history of response actions taken on this incident's alerts
+        "response_actions_total": sum(sum(g["by_status"].values()) for g in action_groups),
+        "response_action_groups": action_groups,
         "response_actions": [
             {
                 "id": a.id,

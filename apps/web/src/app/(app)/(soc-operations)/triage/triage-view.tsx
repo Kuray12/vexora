@@ -8,6 +8,7 @@ import { ArrowRight, Brain, Filter, Gauge, Inbox, Loader2, Plus, Search, ShieldC
 import { toast } from "sonner"
 
 import { FormError } from "@/components/auth/form-bits"
+import { AlertStatusBadge, SeverityBadge } from "@/components/soc-operations/alerts/severity-badge"
 import { ConfirmDialog } from "@/components/common/confirm-dialog"
 import { PageHeader } from "@/components/layout/page-header"
 import { fmt, RankedBars, SegmentedBar } from "@/components/reporting/dashboard/charts"
@@ -22,6 +23,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { api, errorLines } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { formatRelative } from "@/lib/format"
+import type { AlertItem } from "@/lib/integrations"
 import { cn } from "@/lib/utils"
 
 interface Stage { key: string; label: string; count: number; detail: string }
@@ -75,18 +77,18 @@ export function TriageView() {
       <PageHeader title="Auto Triage"
         description="Every alert goes through the same pipeline: known patterns from your analysts, the severity threshold, then AI triage and escalation. All figures are counted from stored alerts and orchestration runs."
         actions={can("alerts.close") && <Button size="sm" onClick={() => { setTab("patterns"); setEditing("new") }}><Plus className="size-3.5" /> New pattern</Button>} />
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <div className="flex rounded-md border p-0.5" role="tablist">
+      <div className="mb-5 flex flex-wrap items-end gap-2 border-b">
+        <div className="flex gap-5" role="tablist">
           {(["overview", "patterns", "history", "configuration"] as const).map((t) => (
             <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)}
-              className={cn("rounded px-3 py-1 text-xs capitalize", tab === t ? "bg-secondary font-medium" : "text-muted-foreground hover:text-foreground")}>{t}</button>
+              className={cn("-mb-px border-b-2 px-0.5 pt-1 pb-2.5 text-sm capitalize transition-colors", tab === t ? "border-primary font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>{t}</button>
           ))}
         </div>
         {tab === "overview" && (
-          <div className="ml-auto flex rounded-md border p-0.5 text-xs" role="radiogroup" aria-label="Period">
+          <div className="mb-2 ml-auto flex rounded-lg border bg-background p-0.5 text-xs" role="radiogroup" aria-label="Period">
             {[1, 7, 30].map((d) => (
               <button key={d} type="button" role="radio" aria-checked={days === d} onClick={() => setDays(d)}
-                className={cn("rounded px-2 py-0.5", days === d ? "bg-secondary font-medium" : "text-muted-foreground")}>{d === 1 ? "24 h" : `${d} d`}</button>
+                className={cn("rounded-md px-2.5 py-1", days === d ? "bg-secondary font-medium text-foreground" : "text-muted-foreground hover:text-foreground")}>{d === 1 ? "24 h" : `${d} d`}</button>
             ))}
           </div>
         )}
@@ -102,50 +104,64 @@ export function TriageView() {
 
 function Card({ title, hint, children, className }: { title: string; hint?: string; children: ReactNode; className?: string }) {
   return (
-    <section className={cn("rounded-lg border bg-card p-4", className)}>
-      <h2 className="text-[13px] font-semibold">{title}</h2>
-      {hint && <p className="text-[11px] text-subtle">{hint}</p>}
-      <div className="mt-3">{children}</div>
+    <section className={cn("overflow-hidden rounded-lg border bg-card", className)}>
+      <div className="border-b px-5 py-3.5">
+        <h2 className="text-sm font-semibold">{title}</h2>
+        {hint && <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>}
+      </div>
+      <div className="p-5">{children}</div>
     </section>
   )
+}
+
+const STAGE_TONE: Record<string, { bar: string; chip: string }> = {
+  threshold: { bar: "bg-foreground/30", chip: "border-border bg-muted/40 text-muted-foreground" },
 }
 
 function OverviewTab({ o }: { o: Overview }) {
   const closedByPattern = o.methods.fp_pattern
   const tracked = o.received - (o.methods.unrecorded ?? 0)
   const autoShare = tracked ? Math.round(((closedByPattern + o.methods.below_threshold) / tracked) * 100) : 0
-  const tiles: [string, ReactNode, string][] = [
-    ["Alerts received", fmt(o.received), `last ${o.days === 1 ? "24 hours" : `${o.days} days`}`],
-    ["Handled without an analyst", tracked ? `${autoShare}%` : "—", tracked ? `${fmt(closedByPattern)} known FP · ${fmt(o.methods.below_threshold)} below threshold` : "no alert with a recorded stage yet"],
-    ["AI triage", fmt(o.stages.find((s) => s.key === "ai_triage")?.count ?? 0), `${o.ai_used} with an AI verdict${o.avg_confidence != null ? ` · avg confidence ${Math.round(o.avg_confidence * 100)}%` : ""}`],
-    ["Escalated", fmt(o.stages.find((s) => s.key === "escalation")?.count ?? 0), "sent on to investigation"],
+  const aiCount = o.stages.find((s) => s.key === "ai_triage")?.count ?? 0
+  const escCount = o.stages.find((s) => s.key === "escalation")?.count ?? 0
+  const share = (n: number) => (o.received ? (n / o.received) * 100 : 0)
+  const tiles: [string, ReactNode, string, number, string][] = [
+    ["Alerts received", fmt(o.received), `last ${o.days === 1 ? "24 hours" : `${o.days} days`}`, o.received ? 100 : 0, "bg-primary"],
+    ["Handled without an analyst", tracked ? `${autoShare}%` : "—", tracked ? `${fmt(closedByPattern)} known FP · ${fmt(o.methods.below_threshold)} below threshold` : "no alert with a recorded stage yet", autoShare, "bg-emerald-500"],
+    ["AI triage", fmt(aiCount), `${o.ai_used} with an AI verdict${o.avg_confidence != null ? ` · avg confidence ${Math.round(o.avg_confidence * 100)}%` : ""}`, share(aiCount), "bg-ai"],
+    ["Escalated", fmt(escCount), "sent on to investigation", share(escCount), "bg-sev-high"],
   ]
+  const maxStage = Math.max(1, ...o.stages.map((s) => s.count))
   return (
     <div className="flex flex-col gap-4">
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid overflow-hidden rounded-lg border bg-card sm:grid-cols-2 xl:grid-cols-4 [&>*]:border-border max-xl:[&>*:nth-child(n+3)]:border-t sm:[&>*:nth-child(even)]:border-l xl:[&>*:not(:first-child)]:border-l max-sm:[&>*:not(:first-child)]:border-t">
         {tiles.map(([l, v, sub]) => (
-          <div key={l} className="rounded-lg border bg-card px-4 py-3">
-            <p className="text-[11px] text-muted-foreground">{l}</p>
-            <p className="mt-1 text-[26px] leading-none font-semibold">{v}</p>
-            <p className="mt-1.5 text-[11px] text-subtle">{sub}</p>
+          <div key={l} className="flex min-w-0 flex-col gap-2 px-5 py-4">
+            <p className="text-xs font-medium text-muted-foreground">{l}</p>
+            <p className="text-2xl leading-none font-semibold tabular">{v}</p>
+            <p className="truncate text-[11px] text-muted-foreground" title={sub}>{sub}</p>
           </div>
         ))}
       </div>
       <Card title="Triage pipeline" hint="What happened to each alert, stage by stage">
-        <ol className="grid gap-2 md:grid-cols-5" data-testid="triage-pipeline">
+        <ol className="grid gap-3 md:grid-cols-5" data-testid="triage-pipeline">
           {o.stages.map((s, i) => {
             const Icon = STAGE_ICON[s.key] ?? Inbox
             return (
-              <li key={s.key} className="relative flex flex-col gap-1 rounded-md border bg-background px-3 py-2.5">
-                <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground"><Icon className="size-3.5" /> Stage {i} · {s.label}</span>
-                <span className="text-xl font-semibold">{fmt(s.count)}</span>
-                <span className="text-[11px] leading-snug text-subtle">{s.detail}</span>
-                {i < o.stages.length - 1 && <ArrowRight className="absolute top-1/2 -right-3.5 z-10 hidden size-4 -translate-y-1/2 text-subtle md:block" aria-hidden />}
+              <li key={s.key} className="relative flex flex-col gap-2 rounded-lg border bg-background p-3.5">
+                <span className="flex items-center gap-2">
+                  <span className={cn("flex size-7 items-center justify-center rounded-md border", (STAGE_TONE[s.key] ?? STAGE_TONE.threshold).chip)}><Icon className="size-3.5" /></span>
+                  <span className="min-w-0 leading-tight"><span className="block text-xs font-medium text-muted-foreground">Stage {i}</span><span className="block truncate text-xs font-medium">{s.label}</span></span>
+                </span>
+                <span className="text-2xl leading-none font-semibold tabular">{fmt(s.count)}</span>
+                <span className="h-1 overflow-hidden rounded-full bg-muted"><span className={cn("block h-full rounded-full", (STAGE_TONE[s.key] ?? STAGE_TONE.threshold).bar)} style={{ width: `${(s.count / maxStage) * 100}%` }} /></span>
+                <span className="text-[11px] leading-snug text-muted-foreground">{s.detail}</span>
+                {i < o.stages.length - 1 && <span className="absolute top-1/2 -right-[13px] z-10 hidden size-5 -translate-y-1/2 items-center justify-center rounded-full border bg-card md:flex" aria-hidden><ArrowRight className="size-3 text-muted-foreground" /></span>}
               </li>
             )
           })}
         </ol>
-        <p className="mt-3 flex items-center gap-1.5 text-[11px] text-subtle"><ShieldCheck className="size-3.5" /> Critical alerts are never auto-closed by a pattern; they always reach AI triage. {o.last_triage_at && <>Last triage run {formatRelative(o.last_triage_at)}.</>}</p>
+        <p className="mt-4 flex items-center gap-1.5 rounded-md bg-muted/40 px-3 py-2 text-[11px] text-muted-foreground"><ShieldCheck className="size-3.5 shrink-0 text-emerald-500" /> Critical alerts are never auto-closed by a pattern; they always reach AI triage. {o.last_triage_at && <>Last triage run {formatRelative(o.last_triage_at)}.</>}</p>
       </Card>
       <div className="grid gap-4 lg:grid-cols-3">
         <Card title="Decided by" hint="The stage that handled each alert">
@@ -198,10 +214,10 @@ function PatternsTab({ onEdit }: { onEdit: (p: Pattern) => void }) {
       ) : (
         <div className="overflow-hidden rounded-lg border bg-card">
           <table className="w-full text-xs" data-testid="triage-patterns">
-            <thead className="border-b text-left text-subtle"><tr><th className="px-4 py-2 font-normal">Pattern</th><th className="font-normal">Match</th><th className="text-right font-normal">Hits</th><th className="font-normal">Last hit</th><th className="px-4 text-right font-normal">Enabled</th></tr></thead>
+            <thead className="border-b bg-muted/30 text-left text-xs text-muted-foreground"><tr><th className="px-4 py-2.5 font-medium">Pattern</th><th className="font-medium">Match</th><th className="text-right font-medium">Hits</th><th className="font-medium">Last hit</th><th className="px-4 text-right font-medium">Enabled</th></tr></thead>
             <tbody>
               {q.data.map((p) => (
-                <tr key={p.id} className="border-t">
+                <tr key={p.id} className="border-t hover:bg-muted/30">
                   <td className="px-4 py-2.5">
                     <button type="button" className="font-medium hover:underline" onClick={() => onEdit(p)} disabled={!can("alerts.close")}>{p.name}</button>{" "}
                     <Badge variant={p.verdict === "false_positive" ? "success" : "critical"}>{p.verdict === "false_positive" ? "known FP" : "known TP"}</Badge>
@@ -237,7 +253,7 @@ function HistoryTab() {
     <>
       <div className="mb-3 flex flex-wrap gap-1.5">
         {["", "fp_pattern", "tp_pattern", "prescore", "below_threshold", "orchestrated", "run_limit"].map((m) => (
-          <button key={m || "all"} type="button" onClick={() => setMethod(m)} className={cn("rounded-full border px-2.5 py-0.5 text-[11px]", method === m ? "border-primary bg-primary/10" : "text-muted-foreground hover:bg-muted")}>{m ? METHOD_LABEL[m] : "All"}</button>
+          <button key={m || "all"} type="button" onClick={() => setMethod(m)} className={cn("rounded-full border px-2.5 py-1 text-xs transition-colors", method === m ? "border-primary/50 bg-primary/10 font-medium text-foreground" : "bg-background text-muted-foreground hover:text-foreground")}>{m ? METHOD_LABEL[m] : "All"}</button>
         ))}
       </div>
       {q.isPending ? <LoadingState /> : q.isError ? <ErrorState error={q.error} /> : q.data.length === 0 ? (
@@ -245,15 +261,15 @@ function HistoryTab() {
       ) : (
         <div className="overflow-hidden rounded-lg border bg-card">
           <table className="w-full text-xs">
-            <thead className="border-b text-left text-subtle"><tr><th className="px-4 py-2 font-normal">Alert</th><th className="font-normal">Severity</th><th className="font-normal">Pre-score</th><th className="font-normal">Decided by</th><th className="font-normal">Status</th><th className="px-4 font-normal">Ingested</th></tr></thead>
+            <thead className="border-b bg-muted/30 text-left text-xs text-muted-foreground"><tr><th className="px-4 py-2.5 font-medium">Alert</th><th className="font-medium">Severity</th><th className="font-medium">Pre-score</th><th className="font-medium">Decided by</th><th className="font-medium">Status</th><th className="px-4 font-medium">Ingested</th></tr></thead>
             <tbody>
               {q.data.map((r) => (
-                <tr key={r.id} className="border-t">
-                  <td className="max-w-md px-4 py-2"><Link href={`/alerts/${r.id}`} className="block truncate hover:underline">{r.title}</Link><span className="text-[11px] text-subtle">{r.source} · rule {r.rule_id ?? "—"} · {r.asset ?? "no asset"}</span></td>
-                  <td className="capitalize">{r.severity}</td>
+                <tr key={r.id} className="border-t hover:bg-muted/30">
+                  <td className="max-w-md px-4 py-2.5"><Link href={`/alerts/${r.id}`} className="block truncate hover:underline">{r.title}</Link><span className="text-[11px] text-subtle">{r.source} · rule {r.rule_id ?? "—"} · {r.asset ?? "no asset"}</span></td>
+                  <td><SeverityBadge severity={r.severity as AlertItem["severity"]} /></td>
                   <td>{r.prescore != null ? <span title={(r.prescore_reasons ?? []).join("\n")} className={cn("rounded px-1.5 py-0.5 tabular font-medium", r.prescore >= 75 ? "bg-sev-critical/15 text-sev-critical" : r.prescore >= 50 ? "bg-sev-high/15 text-sev-high" : "bg-muted text-muted-foreground")}>{r.prescore}</span> : <span className="text-subtle">—</span>}</td>
                   <td>{METHOD_LABEL[r.method] ?? r.method}{r.pattern && <span className="block text-[11px] text-subtle">{r.pattern}</span>}{r.run_id && <Link className="block text-[11px] text-primary hover:underline" href={`/ai/executions/${r.run_id}`}>orchestration run</Link>}</td>
-                  <td className="text-muted-foreground">{r.status.replace("_", " ")}</td>
+                  <td><AlertStatusBadge status={r.status as AlertItem["status"]} /></td>
                   <td className="px-4 text-muted-foreground">{formatRelative(r.ingested_at)}</td>
                 </tr>
               ))}

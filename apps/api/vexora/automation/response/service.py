@@ -9,7 +9,7 @@ from collections.abc import Callable
 from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -291,7 +291,7 @@ async def _run(db: AsyncSession, actor: Actor, a: ResponseAction, build: Builder
         if a.reverses_id:
             orig = await db.get(ResponseAction, a.reverses_id)
             if orig is not None:
-                orig.reversed_by_id, orig.expires_at = a.id, None
+                orig.reversed_by_id, orig.expires_at, orig.error = a.id, None, None
     except (ConnectorError, Conflict) as exc:
         a.status, a.error = "failed", str(exc)[:2000]
     except Exception as exc:
@@ -333,9 +333,18 @@ async def reverse(
     )
 
 
+# A failed automatic reversal is retried after these delays, then given up (lift by hand).
+EXPIRY_RETRY = (timedelta(minutes=15), timedelta(hours=1), timedelta(hours=4), timedelta(hours=12))
+EXPIRY_MAX_ATTEMPTS = len(EXPIRY_RETRY) + 1
+
+
 async def expire_due(db: AsyncSession, build: Builder | None = None) -> int:
+    """Lift time-limited blocks whose time is up (the approval covered the duration).
+
+    A failed reversal is retried with growing delays and abandoned after
+    EXPIRY_MAX_ATTEMPTS, so an unreachable device does not create an action every cycle.
+    """
     build = build or isvc.build_adapter
-    """Lift time-limited blocks whose time is up (the approval covered the duration)."""
     due = (
         await db.scalars(
             select(ResponseAction)
@@ -373,6 +382,27 @@ async def expire_due(db: AsyncSession, build: Builder | None = None) -> int:
         r.executed_by_label, r.executed_at = system.label, utcnow()
         r.status = "executing"
         await db.commit()
-        await _run(db, system, r, build)
+        r = await _run(db, system, r, build)
         n += 1
+        if r.status != "succeeded":
+            await _schedule_expiry_retry(db, a, r)
     return n
+
+
+async def _schedule_expiry_retry(db: AsyncSession, a: ResponseAction, last: ResponseAction) -> None:
+    failed = await db.scalar(
+        select(func.count())
+        .select_from(ResponseAction)
+        .where(ResponseAction.reverses_id == a.id, ResponseAction.status == "failed")
+    )
+    attempts = int(failed or 0)
+    if attempts >= EXPIRY_MAX_ATTEMPTS:
+        a.expires_at = None  # stop: visible on the action, an analyst lifts it by hand
+        a.error = (
+            f"automatic reversal failed {attempts} times, last: {last.error}; "
+            "lift the block manually (Undo) once the device is reachable"
+        )[:2000]
+    else:
+        a.expires_at = utcnow() + EXPIRY_RETRY[attempts - 1]
+        a.error = f"automatic reversal attempt {attempts} failed: {last.error}"[:2000]
+    await db.commit()

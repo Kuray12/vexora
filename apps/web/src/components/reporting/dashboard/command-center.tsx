@@ -59,14 +59,15 @@ const GRADE_TONE = {
   Good: "var(--color-cyan-500)",
   Fair: "var(--sev-medium)",
   "At risk": "var(--sev-critical)",
+  "No data": "var(--muted-foreground)",
 } as const
 
-function Gauge({ score }: { score: number }) {
+function Gauge({ score }: { score: number | null }) {
   const id = useId()
   const r = 80
   const len = Math.PI * r
   return (
-    <svg viewBox="0 0 200 112" className="w-full max-w-[220px]" role="img" aria-label={`Posture score ${score} of 100`}>
+    <svg viewBox="0 0 200 112" className="w-full max-w-[220px]" role="img" aria-label={score === null ? "No posture score: no data source connected" : `Posture score ${score} of 100`}>
       <defs>
         <linearGradient id={id} x1="0" x2="1" y1="0" y2="0">
           <stop offset="0" stopColor="var(--sev-critical)" />
@@ -75,17 +76,19 @@ function Gauge({ score }: { score: number }) {
         </linearGradient>
       </defs>
       <path d="M20,100 A80,80 0 0 1 180,100" fill="none" stroke="var(--muted)" strokeWidth="12" strokeLinecap="round" />
-      <path
-        d="M20,100 A80,80 0 0 1 180,100"
-        fill="none"
-        stroke={`url(#${id})`}
-        strokeWidth="12"
-        strokeLinecap="round"
-        strokeDasharray={`${(score / 100) * len} ${len}`}
-        className="transition-[stroke-dasharray] duration-700"
-      />
-      <text x="100" y="86" textAnchor="middle" className="fill-foreground text-[34px] font-semibold tabular">{score}</text>
-      <text x="138" y="86" className="fill-muted-foreground text-[11px]">/100</text>
+      {score !== null && (
+        <path
+          d="M20,100 A80,80 0 0 1 180,100"
+          fill="none"
+          stroke={`url(#${id})`}
+          strokeWidth="12"
+          strokeLinecap="round"
+          strokeDasharray={`${(score / 100) * len} ${len}`}
+          className="transition-[stroke-dasharray] duration-700"
+        />
+      )}
+      <text x="100" y="86" textAnchor="middle" className={score === null ? "fill-subtle text-[34px] font-semibold" : "fill-foreground text-[34px] font-semibold tabular"}>{score ?? "—"}</text>
+      {score !== null && <text x="138" y="86" className="fill-muted-foreground text-[11px]">/100</text>}
     </svg>
   )
 }
@@ -118,7 +121,12 @@ function PostureCard({ d }: { d: DashboardSummary }) {
     >
       <div className="flex flex-col items-center">
         <Gauge score={p.score} />
-        <p className="-mt-1 text-sm font-semibold" style={{ color: GRADE_TONE[p.grade] }}>{p.grade}</p>
+        <p className="-mt-1 text-sm font-semibold" style={{ color: GRADE_TONE[p.grade] }} data-testid="posture-grade">{p.grade}</p>
+        {p.score === null && (
+          <p className="mt-1 text-center text-xs text-muted-foreground">
+            No data source connected, so there is nothing to score yet.
+          </p>
+        )}
       </div>
       <dl className="mt-3 divide-y border-t text-xs">
         {rows.map(([Icon, label, value, tone]) => (

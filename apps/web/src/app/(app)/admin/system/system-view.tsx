@@ -9,6 +9,7 @@ import { ConfirmDialog } from "@/components/common/confirm-dialog"
 import { PageHeader } from "@/components/layout/page-header"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import { Panel } from "@/components/ui/panel"
 import { ErrorState, LoadingState } from "@/components/ui/states"
 import { api, apiUrl } from "@/lib/api"
@@ -202,10 +203,10 @@ function PolicyPanel({ s, manage, saving, onSave }: { s: UpdateStatus; manage: b
           </select>
         </label>
         <label className="flex items-center justify-between gap-2">Window starts (UTC hour)
-          <input aria-label="Window start" type="number" min={0} max={23} className="h-8 w-20 rounded-md border bg-background px-2" disabled={!manage} value={p.window_start_hour} onChange={(e) => setP({ ...p, window_start_hour: Number(e.target.value) })} />
+          <Input aria-label="Window start" type="number" min={0} max={23} className="h-8 w-20" disabled={!manage} value={p.window_start_hour} onChange={(e) => setP({ ...p, window_start_hour: Number(e.target.value) })} />
         </label>
         <label className="flex items-center justify-between gap-2">Window length (hours)
-          <input aria-label="Window length" type="number" min={1} max={12} className="h-8 w-20 rounded-md border bg-background px-2" disabled={!manage} value={p.window_hours} onChange={(e) => setP({ ...p, window_hours: Number(e.target.value) })} />
+          <Input aria-label="Window length" type="number" min={1} max={12} className="h-8 w-20" disabled={!manage} value={p.window_hours} onChange={(e) => setP({ ...p, window_hours: Number(e.target.value) })} />
         </label>
         {manage && <Button size="sm" className="self-end" disabled={!dirty || saving} onClick={() => onSave(p)}>Save policy</Button>}
       </div>
