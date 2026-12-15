@@ -39,6 +39,9 @@ async def update_status(
 async def check_updates(
     db: DB, auth: AuthContext = Depends(require_permission("settings.manage"))
 ) -> dict[str, Any]:
+    if updates.git_mode():
+        updates.request_git_check()
+        return {"requested": True, "mode": "git"}
     res = await updates.check(db)
     audit.record(
         db,
@@ -60,6 +63,18 @@ async def install(
     body: InstallIn, db: DB, auth: AuthContext = Depends(require_permission("settings.manage"))
 ) -> dict[str, Any]:
     return await updates.request_install(db, auth.actor, body.version)
+
+
+class GitInstallIn(BaseModel):
+    commit: str = Field(pattern=r"^[0-9a-f]{40}$")
+
+
+@router.post("/updates/install-git", status_code=202)
+async def install_git(
+    body: GitInstallIn, db: DB, auth: AuthContext = Depends(require_permission("settings.manage"))
+) -> dict[str, Any]:
+    """Git mode: fast-forward to the fetched commit, build, migrate and switch."""
+    return await updates.request_git_install(db, auth.actor, body.commit)
 
 
 @router.post("/updates/bundle", status_code=202)

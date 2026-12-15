@@ -196,12 +196,18 @@ services:
       PROJECT_DIR: /project
       KEYS_DIR: /project/apps/api/vexora/core/system/release_keys
       VEXORA_UPDATE_TRUSTED_KEYS: ${VEXORA_UPDATE_TRUSTED_KEYS:-}
+      # Git mode (installations cloned from Git): auto = git when the project is a checkout.
+      VEXORA_UPDATE_SOURCE: ${VEXORA_UPDATE_SOURCE:-auto}
+      VEXORA_UPDATE_BRANCH: ${VEXORA_UPDATE_BRANCH:-main}
+      VEXORA_GIT_SSH_KEY: ${VEXORA_GIT_SSH_KEY:-vexora_deploy}
       # Registry login of the host (`docker login ghcr.io` with a read-only token), read-only.
       DOCKER_CONFIG: /registry-auth
       DOCKER_HOST: unix:///var/run/docker.sock   # ignore any docker context in that config
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ${VEXORA_REGISTRY_AUTH_DIR:-${HOME}/.docker}:/registry-auth:ro
+      # Read-only deploy key for a private Git repository (key file + known_hosts), git mode.
+      - ${VEXORA_GIT_SSH_DIR:-${HOME}/.ssh}:/host-ssh:ro
       - .:/project
       - updates:/updates
 

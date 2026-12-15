@@ -9,7 +9,12 @@ Docker access. The API and the updater share a directory (``VEXORA_UPDATES_DIR``
     jobs/<id>.json       install requests written by the API (signed release inside)
     status/<id>.json     progress written by the updater (steps, result, rollback)
     bundles/<id>.tar     uploaded offline bundles (air-gapped installations)
-    updater.json         updater heartbeat (version, last seen)
+    updater.json         updater heartbeat (version, last seen, mode)
+    git.json             git mode: fetched branch, pending commits (written by the updater)
+    git-check.request    git mode: ask the updater to fetch now
+
+Git mode is for installations cloned from a Git repository (e.g. a private GitHub repo):
+the updater fetches the branch and, on request, fast-forwards, builds and switches.
 
 Without the updater, the page still shows available updates and the exact commands to
 run (docs/10-maintenance-and-updates.md).
@@ -87,10 +92,32 @@ async def _save_status(db: AsyncSession, value: dict[str, Any]) -> None:
     await db.commit()
 
 
+def git_mode() -> bool:
+    return updater_state().get("mode") == "git"
+
+
+def git_state() -> dict[str, Any] | None:
+    try:
+        return json.loads((updates_dir() / "git.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def request_git_check() -> None:
+    try:
+        (updates_dir() / "git-check.request").write_text(utcnow().isoformat(), encoding="utf-8")
+    except OSError as exc:
+        raise Conflict("The updates directory is not available.", code="updater_missing") from exc
+
+
 async def status(db: AsyncSession) -> dict[str, Any]:
     row = await db.get(SystemSetting, STATUS_KEY)
     cfg = (await settings.load(db)).updates
+    git = git_state() if git_mode() else None
     return {
+        "mode": "git" if git_mode() else "release",
+        "git": git,
+        "git_check_pending": git_mode() and (updates_dir() / "git-check.request").exists(),
         "current_version": vexora.__version__,
         "channel": cfg.channel,
         "feed_configured": feed_url(cfg.channel) is not None,
@@ -149,13 +176,7 @@ def _active_job() -> dict[str, Any] | None:
     return next((j for j in jobs() if j["status"].get("state") in ("queued", "running")), None)
 
 
-def _write_job(
-    signed: dict[str, Any],
-    manifest: releases.Manifest,
-    actor: Actor,
-    source: str,
-    bundle: str | None = None,
-) -> dict[str, Any]:
+def _jobs_dir() -> Path:
     root = updates_dir()
     try:
         (root / "jobs").mkdir(parents=True, exist_ok=True)
@@ -167,6 +188,23 @@ def _write_job(
         ) from exc
     if _active_job():
         raise Conflict("An update is already in progress.", code="update_running")
+    return root / "jobs"
+
+
+def _store_job(jobs_dir: Path, job: dict[str, Any]) -> None:
+    tmp = jobs_dir / f".{job['id']}.tmp"
+    tmp.write_text(json.dumps(job), encoding="utf-8")
+    tmp.replace(jobs_dir / f"{job['id']}.json")  # atomic: the updater never sees half
+
+
+def _write_job(
+    signed: dict[str, Any],
+    manifest: releases.Manifest,
+    actor: Actor,
+    source: str,
+    bundle: str | None = None,
+) -> dict[str, Any]:
+    jobs_dir = _jobs_dir()
     job = {
         "id": uuid.uuid4().hex,
         "version": manifest.version,
@@ -178,10 +216,52 @@ def _write_job(
         "requested_at": datetime.now(UTC).isoformat(),
         "release": signed,
     }
-    tmp = root / "jobs" / f".{job['id']}.tmp"
-    tmp.write_text(json.dumps(job), encoding="utf-8")
-    tmp.replace(root / "jobs" / f"{job['id']}.json")  # atomic: the updater never sees half
+    _store_job(jobs_dir, job)
     return {k: v for k, v in job.items() if k != "release"}
+
+
+async def request_git_install(db: AsyncSession, actor: Actor, commit: str) -> dict[str, Any]:
+    """Git mode: install the commit the updater last fetched (it re-checks everything)."""
+    if not git_mode():
+        raise Conflict("This installation is not in git update mode.", code="not_git_mode")
+    if not updater_state()["online"]:
+        raise Conflict("The updater agent is not running.", code="updater_offline")
+    g = git_state() or {}
+    remote = g.get("remote_head") or {}
+    if g.get("error") or not g.get("behind") or remote.get("sha") != commit:
+        raise ValidationFailed("That commit is not the pending update; check again.")
+    if g.get("ahead"):
+        raise Conflict("The server checkout has local commits; it cannot be fast-forwarded.")
+    if g.get("dirty"):
+        raise Conflict("The server checkout has local changes: " + ", ".join(g["dirty"][:5]))
+    job = {
+        "id": uuid.uuid4().hex,
+        "version": remote.get("version") or commit[:10],
+        "from_version": vexora.__version__,
+        "severity": "update",
+        "source": "git",
+        "target": commit,
+        "commits": int(g.get("behind") or 0),
+        "requested_by": actor.label,
+        "requested_at": datetime.now(UTC).isoformat(),
+    }
+    _store_job(_jobs_dir(), job)
+    audit.record(
+        db,
+        category="configuration",
+        action="system.update_requested",
+        actor=actor,
+        details={
+            "source": "git",
+            "commit": commit,
+            "commits": job["commits"],
+            "version": job["version"],
+            "from": vexora.__version__,
+            "job": job["id"],
+        },
+    )
+    await db.commit()
+    return job
 
 
 async def request_install(db: AsyncSession, actor: Actor, version: str) -> dict[str, Any]:
@@ -270,6 +350,22 @@ def in_window(policy: Any, now: datetime) -> bool:
 async def auto_install_if_due(db: AsyncSession) -> dict[str, Any] | None:
     """Worker hook: check every 6 h; install automatically only if the policy allows it."""
     policy = (await settings.load(db)).updates
+    if git_mode():  # the updater fetches the branch itself every 30 minutes
+        g = git_state() or {}
+        sha = (g.get("remote_head") or {}).get("sha")
+        if (
+            policy.auto_install != "all"
+            or not sha
+            or not g.get("behind")
+            or g.get("ahead")
+            or g.get("dirty")
+            or g.get("error")
+            or not in_window(policy, utcnow())
+            or not updater_state()["online"]
+            or _active_job()
+        ):
+            return None
+        return await request_git_install(db, Actor.system("auto-update"), sha)
     row = await db.get(SystemSetting, STATUS_KEY)
     last = (row.value or {}).get("checked_at") if row else None
     if last and datetime.fromisoformat(last) > utcnow() - timedelta(hours=6):

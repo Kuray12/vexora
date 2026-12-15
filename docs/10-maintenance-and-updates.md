@@ -72,6 +72,46 @@ The updater changes only the image lines and `VEXORA_VERSION` in `.env`; all oth
 - Or apply the release manually: pull the images, set the image lines in `.env`, then `docker compose run --rm migrate` and `docker compose up -d`.
 - The page still shows available updates.
 
+### Git mode: installations cloned from a Git repository
+
+An installation made with `git clone` (Quick Install) is updated from its repository
+instead of a signed feed. The updater detects the checkout and switches to git mode by
+itself; **Administration → System & Updates** then shows the installed commit, the new
+commits on the branch and an **Install update** button.
+
+| Step | What happens | On failure |
+|---|---|---|
+| fetch / verify | `git fetch`; the target must be the fetched branch head, a fast-forward of the installed commit, and the checkout must have no hand-made changes | Nothing changed |
+| checkout | `git merge --ff-only` | |
+| build | `docker compose build api web` on the server (a few minutes) | Previous commit restored; running containers untouched |
+| backup | `pg_dump` into the `updates` volume (last 5 kept) | Previous commit restored |
+| migrate | Alembic with the new image while the old containers keep serving | Previous commit restored |
+| switch / health | api, worker, web (and syslog, sandbox when running) recreated; API healthy within 4 min | Previous commit and images restored; database restored if the old version is unhealthy too |
+
+**Setup on the server (once)**, in the installation folder:
+
+1. A **private repository** needs read access from the server. Recommended: a read-only
+   deploy key (GitHub: repository → Settings → Deploy keys, *Allow write access* off):
+
+   ```bash
+   ssh-keygen -t ed25519 -N "" -f ~/.ssh/vexora_deploy        # add ~/.ssh/vexora_deploy.pub as deploy key
+   ssh-keyscan github.com >> ~/.ssh/known_hosts
+   git remote set-url origin git@github.com:<owner>/<repo>.git
+   GIT_SSH_COMMAND="ssh -i ~/.ssh/vexora_deploy" git fetch     # must work without a password
+   ```
+
+   The updater reads `~/.ssh/vexora_deploy` and `~/.ssh/known_hosts` read-only
+   (`VEXORA_GIT_SSH_DIR`, `VEXORA_GIT_SSH_KEY` to change). A public repository needs nothing.
+2. Start the updater: `docker compose --profile updater up -d --build updater`.
+3. Open **System & Updates** → **Check for updates** (it also checks by itself every 30 minutes).
+
+Rules: never edit tracked files on the server (the update refuses a dirty checkout; put
+settings in `.env`), and do not commit on the server. `VEXORA_UPDATE_BRANCH` selects the
+branch (default `main`). Automatic installation ("every new commit") follows the update
+policy window. When `apps/updater` itself changes, restart it afterwards with the command
+of step 2. Anyone who can push to the branch can deploy to the server: protect the branch
+and use two-factor authentication on the accounts with write access.
+
 **Kubernetes:** use GitOps (Argo CD / Flux) or `helm upgrade` with the image tags of the release. The chart's pre-upgrade hook runs the migrations.
 
 ## 4. Releasing (Clarus-IT)

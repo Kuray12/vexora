@@ -108,7 +108,7 @@ Start them only when you need them:
 |---|---|---|
 | Syslog receiver | `docker compose --profile syslog up -d syslog` | Firewalls and network devices that send syslog, UDP/TCP 514 ([syslog-ingestion.md](syslog-ingestion.md)) |
 | Skill sandbox | `docker compose --profile sandbox up -d sandbox` | Skills with code steps ([ai-skills.md](ai-skills.md)) |
-| Updater | `docker compose --profile updater up -d updater` | One-click signed updates from **Administration → System & Updates** ([10-maintenance-and-updates.md](10-maintenance-and-updates.md)) |
+| Updater | `docker compose --profile updater up -d --build updater` | One-click updates from **Administration → System & Updates**: new commits of this Git checkout (git mode), or signed releases ([10-maintenance-and-updates.md](10-maintenance-and-updates.md#git-mode-installations-cloned-from-a-git-repository)) |
 
 ## Before going to production
 

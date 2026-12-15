@@ -210,3 +210,52 @@ async def test_support_bundle_is_redacted(app) -> None:  # type: ignore[no-untyp
         import os
 
         assert os.environ["VEXORA_SECRET_KEY"] not in body
+
+
+async def test_git_mode_check_and_install(app, updates_dir) -> None:  # type: ignore[no-untyped-def]
+    now = datetime.now(UTC).isoformat()
+    (updates_dir / "updater.json").write_text(
+        json.dumps({"version": "1.1.0", "at": now, "mode": "git", "branch": "main"})
+    )
+    sha = "b" * 40
+    git = {
+        "mode": "git",
+        "branch": "main",
+        "checked_at": now,
+        "remote": "https://github.com/example/vexora.git",
+        "head": {"sha": "a" * 40, "subject": "old", "version": "1.0.0"},
+        "remote_head": {"sha": sha, "subject": "new", "version": "1.1.0"},
+        "behind": 2,
+        "ahead": 0,
+        "dirty": [],
+        "commits": [{"sha": sha, "subject": "new"}, {"sha": "c" * 40, "subject": "mid"}],
+    }
+    (updates_dir / "git.json").write_text(json.dumps(git))
+    t = ASGITransport(app=app)
+    async with (
+        AsyncClient(transport=t, base_url="http://testserver") as adm,
+        AsyncClient(transport=t, base_url="http://testserver") as l2,
+    ):
+        await login(adm, await make_user("super_admin"))
+        await login(l2, await make_user("soc_analyst_l2"))
+        st = (await adm.get("/api/v1/system/updates")).json()
+        assert st["mode"] == "git" and st["git"]["behind"] == 2
+        r = await adm.post("/api/v1/system/updates/check")
+        assert r.json() == {"requested": True, "mode": "git"}
+        assert (updates_dir / "git-check.request").exists()
+        assert (await adm.get("/api/v1/system/updates")).json()["git_check_pending"] is True
+        body = {"commit": sha}
+        assert (await l2.post("/api/v1/system/updates/install-git", json=body)).status_code == 403
+        bad = await adm.post("/api/v1/system/updates/install-git", json={"commit": "d" * 40})
+        assert bad.status_code == 422
+        r = await adm.post("/api/v1/system/updates/install-git", json=body)
+        assert r.status_code == 202, r.text
+        job = json.loads((updates_dir / "jobs" / f"{r.json()['id']}.json").read_text())
+        assert job["source"] == "git" and job["target"] == sha and job["commits"] == 2
+        again = await adm.post("/api/v1/system/updates/install-git", json=body)
+        assert again.status_code == 409  # one update at a time
+        for f in (updates_dir / "jobs").glob("*.json"):
+            f.unlink()
+        (updates_dir / "git.json").write_text(json.dumps({**git, "dirty": ["VERSION"]}))
+        r = await adm.post("/api/v1/system/updates/install-git", json=body)
+        assert r.status_code == 409 and "local changes" in r.text
