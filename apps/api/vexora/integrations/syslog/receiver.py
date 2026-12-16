@@ -42,6 +42,10 @@ FLUSH_ROWS = 500
 FLUSH_SECONDS = 1.0
 REFRESH_SECONDS = 30.0
 HEARTBEAT_SECONDS = 15.0
+# Per-sender state is bounded: a spoofed UDP source sweep across wide allowlisted networks
+# must not grow memory without limit (oldest sender stats are evicted, LRU).
+MAX_SENDERS = 1024
+MAX_RATE_ENTRIES = 4096
 
 
 @dataclass
@@ -51,6 +55,7 @@ class Route:
     min_severity: str
     tz: str
     networks: list[Network]
+    transport: str = "any"  # which transports this connector accepts: any / tcp / tls
 
 
 @dataclass
@@ -63,6 +68,7 @@ class Stats:
     rate_limited: int = 0
     queue_full: int = 0
     oversize: int = 0
+    wrong_transport: int = 0
     senders: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
@@ -100,6 +106,7 @@ class Receiver:
                         str(cfg.get("ingest_min_severity") or "high"),
                         str(cfg.get("log_timezone") or "UTC"),
                         nets,
+                        str(cfg.get("syslog_transport") or "any"),
                     )
                 )
             counts = await db.execute(
@@ -133,6 +140,12 @@ class Receiver:
 
     def _allow(self, ip: str) -> bool:
         sec = int(time.monotonic())
+        if ip not in self._rate and len(self._rate) >= MAX_RATE_ENTRIES:
+            # windows from earlier seconds are worthless: drop them; if this second alone
+            # already has that many senders, new ones are rate limited until it passes
+            self._rate = {k: v for k, v in self._rate.items() if v[0] == sec}
+            if len(self._rate) >= MAX_RATE_ENTRIES:
+                return False
         start, n = self._rate.get(ip, (sec, 0))
         if start != sec:
             start, n = sec, 0
@@ -141,7 +154,15 @@ class Receiver:
         self._rate[ip] = (start, n + 1)
         return True
 
-    def handle(self, raw: bytes, ip: str) -> None:
+    @staticmethod
+    def _transport_ok(r: Route, via: str) -> bool:
+        if r.transport == "tls":
+            return via == "tls"
+        if r.transport == "tcp":
+            return via in ("tcp", "tls")
+        return True
+
+    def handle(self, raw: bytes, ip: str, via: str = "udp") -> None:
         st = self.stats
         st.received += 1
         if len(raw) > parsers.MAX_MESSAGE:
@@ -151,10 +172,16 @@ class Receiver:
         if r is None:
             st.unknown_sender += 1
             return
+        if not self._transport_ok(r, via):
+            st.wrong_transport += 1
+            return
         if not self._allow(ip):
             st.rate_limited += 1
             return
-        sender = st.senders.setdefault(ip, {"received": 0})
+        sender = st.senders.pop(ip, None) or {"received": 0}
+        st.senders[ip] = sender  # re-inserted: dict order is least- to most-recently seen
+        if len(st.senders) > MAX_SENDERS:
+            del st.senders[next(iter(st.senders))]
         sender["received"] += 1
         sender["last_at"] = utcnow().isoformat()
         p = parsers.parse(r.vendor, raw, tz=r.tz)
@@ -216,6 +243,7 @@ class Receiver:
                     "rate_limited",
                     "queue_full",
                     "oversize",
+                    "wrong_transport",
                 )
             },
             "senders": senders,
@@ -235,8 +263,14 @@ class Receiver:
     async def serve_tcp(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         peer = writer.get_extra_info("peername") or ("", 0)
         ip = str(peer[0])
-        if not self.known(ip):
+        via = "tls" if writer.get_extra_info("ssl_object") is not None else "tcp"
+        r = self.route(ip)
+        if r is None:
             self.stats.unknown_sender += 1
+            writer.close()
+            return
+        if not self._transport_ok(r, via):
+            self.stats.wrong_transport += 1
             writer.close()
             return
         if self._tcp >= MAX_TCP_CONNECTIONS:
@@ -246,8 +280,14 @@ class Receiver:
         self._tcp += 1
         try:
             async for msg in frames(reader):
-                self.handle(msg, ip)
-        except (TimeoutError, ConnectionError, asyncio.IncompleteReadError, ssl.SSLError):
+                self.handle(msg, ip, via)
+        except (
+            TimeoutError,
+            ConnectionError,
+            asyncio.IncompleteReadError,
+            asyncio.LimitOverrunError,
+            ssl.SSLError,
+        ):
             pass
         finally:
             self._tcp -= 1
@@ -272,7 +312,10 @@ async def frames(reader: asyncio.StreamReader) -> Any:
                     break
                 if not ch.isdigit() or len(digits) > 6:
                     # not a length prefix: treat the line as a plain message
-                    rest = await asyncio.wait_for(reader.readuntil(b"\n"), TCP_IDLE_SECONDS)
+                    try:
+                        rest = await asyncio.wait_for(reader.readuntil(b"\n"), TCP_IDLE_SECONDS)
+                    except asyncio.LimitOverrunError as exc:
+                        raise ConnectionError("line too long") from exc
                     yield digits + ch + rest.rstrip(b"\r\n")
                     digits = b""
                     break
@@ -303,7 +346,7 @@ class _Udp(asyncio.DatagramProtocol):
         self.rx = rx
 
     def datagram_received(self, data: bytes, addr: tuple[str, int]) -> None:
-        self.rx.handle(data, str(addr[0]))
+        self.rx.handle(data, str(addr[0]), "udp")
 
 
 def tls_context(cert: str, key: str, client_ca: str | None) -> ssl.SSLContext:

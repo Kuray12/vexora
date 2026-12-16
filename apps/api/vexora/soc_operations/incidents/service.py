@@ -11,7 +11,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from vexora.api.context import Actor
-from vexora.api.errors import Conflict, NotFound
+from vexora.api.errors import Conflict, NotFound, PermissionDenied
 from vexora.core.audit import service as audit
 from vexora.db.base import utcnow
 from vexora.soc_operations.alerts.models import SEVERITIES, Alert
@@ -68,6 +68,13 @@ def entry(
     inc.updated_at = utcnow()
 
 
+# Audit-log policy (H40): audit.read is an administration permission (the Administrator role
+# has no SOC data access), so incident audit records carry references, enums and the names of
+# the fields that changed, never incident free text (title, summary, escalation reason). That
+# text stays in the incident itself and its timeline, which require incidents.read.
+FREE_TEXT_FIELDS = ("title", "summary")
+
+
 def _audit(db: AsyncSession, actor: Actor, inc: Incident, action: str, **details: Any) -> None:
     audit.record(
         db,
@@ -93,6 +100,12 @@ async def alert_ids_of(db: AsyncSession, inc_id: uuid.UUID) -> list[uuid.UUID]:
         )
     )
     return list((await db.scalars(direct.union(via))).all())
+
+
+def require_investigation_read(actor: Actor, inv_ids: list[uuid.UUID]) -> None:
+    """Linking an investigation needs investigation.read (system actors are trusted)."""
+    if inv_ids and actor.user_id is not None and "investigation.read" not in actor.permissions:
+        raise PermissionDenied("Linking investigations requires investigation.read.")
 
 
 async def _validate_refs(
@@ -166,6 +179,7 @@ async def create(
     investigation_ids: list[uuid.UUID],
     alert_ids: list[uuid.UUID],
 ) -> Incident:
+    require_investigation_read(actor, investigation_ids)
     invs, alerts = await _validate_refs(db, investigation_ids, alert_ids)
     inv_alerts = (
         list(
@@ -185,6 +199,18 @@ async def create(
     severity = severity or min(sev_pool, key=lambda s: SEV_RANK.get(s, 9), default="medium")
     # Detection time = earliest evidence, not the moment someone opened the incident.
     detected = min((a.event_time for a in all_alerts), default=utcnow())
+    # A critical asset (asset inventory) raises the default priority one level; a priority
+    # chosen by the analyst is kept as is.
+    bumped_for: str | None = None
+    if priority is None:
+        from vexora.soc_operations.assets import service as assets
+
+        hit = await assets.match(db, sorted({a.asset for a in all_alerts if a.asset})[:200])
+        crit = next((a for a in hit.values() if a.criticality == "critical"), None)
+        if crit is not None and DEFAULT_PRIORITY[severity] != "P1":
+            p = DEFAULT_PRIORITY[severity]
+            priority = f"P{int(p[1]) - 1}"
+            bumped_for = crit.hostname
     inc = Incident(
         id=uuid.uuid4(),
         title=title.strip(),
@@ -200,14 +226,22 @@ async def create(
     )
     db.add(inc)
     await db.flush()
+    from vexora.soc_operations import sla
+
+    await sla.on_incident_created(db, inc)
     entry(
         db,
         inc,
         actor,
         "created",
-        None,
+        (
+            f"Priority raised to {inc.priority} because {bumped_for} is a critical asset."
+            if bumped_for
+            else None
+        ),
         investigations=[str(i.id) for i in invs],
         alerts=[str(a.id) for a in alerts],
+        **({"priority_raised_for_critical_asset": bumped_for} if bumped_for else {}),
     )
     await _link(db, actor, inc, invs, alerts)
     _audit(
@@ -215,7 +249,6 @@ async def create(
         actor,
         inc,
         "create",
-        title=inc.title,
         severity=severity,
         priority=inc.priority,
         investigations=len(invs),
@@ -236,6 +269,7 @@ async def link(
     alert_ids: list[uuid.UUID],
 ) -> int:
     _open(inc)
+    require_investigation_read(actor, inv_ids)
     invs, alerts = await _validate_refs(db, inv_ids, alert_ids)
     n = await _link(db, actor, inc, invs, alerts)
     if n:
@@ -332,7 +366,7 @@ async def escalate(db: AsyncSession, actor: Actor, inc: Incident, level: int, re
         "escalate",
         before=ESCALATION_LEVELS[before],
         after=ESCALATION_LEVELS[level],
-        reason=reason,
+        reason_chars=len(reason),  # the reason itself is on the incident timeline
     )
     await db.commit()
 
@@ -354,9 +388,17 @@ async def update_fields(
             None,
             assignee_id=str(inc.assignee_id) if inc.assignee_id else None,
         )
+    text = {k: diff[k] for k in FREE_TEXT_FIELDS if k in diff}
+    if text:  # the before/after text is kept on the timeline (incidents.read), not in audit
+        entry(db, inc, actor, "edited", None, **text)
+    if "priority" in diff:
+        from vexora.soc_operations import sla
+
+        await sla.on_priority_changed(db, inc)
     if diff:
         inc.updated_at = utcnow()
-        _audit(db, actor, inc, "update", changes=diff)
+        redacted = {k: ({"changed": True} if k in text else v) for k, v in diff.items()}
+        _audit(db, actor, inc, "update", changes=redacted)
         await db.commit()
 
 

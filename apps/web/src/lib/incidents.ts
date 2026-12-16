@@ -1,4 +1,5 @@
 import type { UserRef } from "@/lib/investigations"
+import type { Sla } from "@/lib/sla"
 
 export const INCIDENT_STATUSES = ["new", "acknowledged", "containment", "eradication", "recovery", "closed"] as const
 export type IncidentStatus = (typeof INCIDENT_STATUSES)[number]
@@ -39,6 +40,7 @@ export interface Incident {
   metrics: { time_to_acknowledge: number | null; time_to_contain: number | null; time_to_recover: number | null; time_to_close: number | null }
   open_tasks: number
   links: { investigation: number; alert: number }
+  sla?: Sla | null
 }
 
 export interface IncidentDetail extends Incident {
@@ -51,6 +53,12 @@ export interface IncidentDetail extends Incident {
   entries: { id: string; created_at: string; kind: string; body: string | null; data: Record<string, unknown>; author: UserRef | null }[]
   evidence: { id: string; filename: string; description: string | null; size: number; sha256: string; content_type: string; uploaded_by: string; created_at: string }[]
   response_actions_total: number
+  /** true when the caller lacks every response.* permission: response data is withheld */
+  response_actions_restricted?: boolean
+  /** true when the caller lacks investigation.read: linked investigations are withheld */
+  investigations_restricted?: boolean
+  /** true when the caller lacks alerts.read: the alert list is withheld */
+  alerts_restricted?: boolean
   response_action_groups: { capability: string; target: string; connector: string; by_status: Record<string, number> }[]
   response_actions: {
     id: string; capability: string; target: string; connector: string; status: string; reason: string

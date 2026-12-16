@@ -92,6 +92,21 @@ async def effective_permissions(db: AsyncSession, user_id: uuid.UUID) -> frozens
     return frozenset(rows.all())
 
 
+async def assigned_permissions(db: AsyncSession, user_id: uuid.UUID) -> frozenset[str]:
+    """Permissions of every role assigned to the user, disabled roles included.
+
+    Use it for guards about what an account *could* hold (target ceiling, linking by e-mail):
+    a disabled role can be re-enabled by another administrator at any time.
+    """
+    rows = await db.scalars(
+        select(RolePermission.permission_code)
+        .join(UserRole, UserRole.role_id == RolePermission.role_id)
+        .where(UserRole.user_id == user_id)
+        .distinct()
+    )
+    return frozenset(rows.all())
+
+
 async def count_active_super_admins(db: AsyncSession, *, excluding: uuid.UUID | None = None) -> int:
     from vexora.core.identity.models import User
 
@@ -242,6 +257,18 @@ async def create_role(
     return role
 
 
+async def _actor_holds_role(db: AsyncSession, actor: Actor, role: Role) -> bool:
+    if actor.user_id is None:
+        return False
+    return (
+        await db.scalar(
+            select(UserRole.role_id).where(
+                UserRole.user_id == actor.user_id, UserRole.role_id == role.id
+            )
+        )
+    ) is not None
+
+
 async def update_role(
     db: AsyncSession,
     actor: Actor,
@@ -270,6 +297,11 @@ async def update_role(
         codes = _validate_codes(permissions)
         ensure_can_grant(actor, codes)
         before = role.permission_codes
+        if codes - before and await _actor_holds_role(db, actor, role):
+            # Same rule as set_roles: nobody widens their own effective permissions.
+            raise PermissionDenied(
+                "You cannot add permissions to a role you hold.", code="self_modification"
+            )
         if codes != before:
             changes["permissions"] = {
                 "added": sorted(codes - before),
@@ -277,6 +309,10 @@ async def update_role(
             }
             await _set_permissions(db, role, codes)
     if is_active is not None and is_active != role.is_active:
+        if is_active and await _actor_holds_role(db, actor, role):
+            raise PermissionDenied(
+                "You cannot re-enable a role you hold.", code="self_modification"
+            )
         changes["is_active"] = {"before": role.is_active, "after": is_active}
         role.is_active = is_active
     if changes:

@@ -47,11 +47,11 @@ A session created after the password step but before MFA has
 | GET | `/auth/sso/{key}/callback` | none | Completes OIDC sign-in, then redirects to `next` (or `/login?mfa=1` / `/login?sso_error=<code>`) |
 | POST | `/auth/logout` | session | Revokes the current session |
 | GET | `/auth/me` | session (restricted ok) | Profile, roles, effective permissions, restrictions |
-| POST | `/auth/password` | session (restricted ok) | Change own password (revokes other sessions) |
-| POST | `/auth/mfa/setup` | session (restricted ok) | Generate pending TOTP secret → `otpauth://` URI |
-| POST | `/auth/mfa/enable` | session (restricted ok) | Confirm with a valid code → returns 10 recovery codes (shown once) |
+| POST | `/auth/password` | session (restricted ok) | Change own password: revokes other sessions and replaces the current session token (new cookies in the response) |
+| POST | `/auth/mfa/setup` | session (restricted ok) | `{password}` → pending TOTP secret and `otpauth://` URI. Local accounts must send their current password (`422 invalid_current_password`); SSO accounts send none but need a sign-in from the last 15 minutes (`403 reauthentication_required`) |
+| POST | `/auth/mfa/enable` | session (restricted ok) | `{code, password}` (same step-up rule as setup) → returns 10 recovery codes (shown once) |
 | GET | `/auth/mfa/recovery-codes` | session | `{remaining}` unused recovery codes |
-| POST | `/auth/mfa/recovery-codes` | session | Password + code → a new set of 10 codes (old ones stop working) |
+| POST | `/auth/mfa/recovery-codes` | session | Local accounts: password + current TOTP code. SSO accounts: a TOTP code or an unused recovery code. → a new set of 10 codes (old ones stop working) |
 | POST | `/auth/mfa/disable` | session | Requires password + current code or a recovery code; blocked if MFA is organisation-mandatory |
 | GET | `/auth/sessions` | session | Own active sessions |
 | DELETE | `/auth/sessions/{id}` | session | Revoke one of own sessions |
@@ -68,6 +68,15 @@ A session created after the password step but before MFA has
 - `require_permission(*codes)` loads effective permissions (union over the
   user's *active* roles) and returns **403 `permission_denied`**. Each denial
   is written to the audit log.
+- The **target ceiling** (who may reset, disable or re-role an account) is computed over *all*
+  roles assigned to the target, disabled roles included: a disabled role can be re-enabled by
+  another administrator, which would hand its privilege back to an account a lower
+  administrator has just reset.
+- **Administrator and SOC data.** The Administrator role holds no SOC data permissions itself,
+  but `users.manage` lets it create users with SOC roles (non-privileged permissions are freely
+  grantable, by design: administrators onboard analysts). Such a user gets a temporary password
+  shown to the administrator, so an Administrator can in effect reach SOC data. Treat the role
+  as trusted with SOC access; `user.create` and `user.password_reset` are audited.
 - CSRF is verified in the same dependency for `POST/PUT/PATCH/DELETE`.
 - Resource-level rules (escalation guards, see `04-rbac-permission-matrix.md`)
   live in services, because they depend on the target resource.
@@ -81,6 +90,8 @@ A session created after the password step but before MFA has
   codes. Use is audited (`auth.mfa_recovery_code_used`, with the number left). Codes are matched
   case-insensitively, with or without the dash, and consumed under a row lock.
 - Regenerating replaces all codes. Disabling MFA or an administrator MFA reset deletes them.
+- TOTP replay protection stores the last used time-step on the user; it is read under a row lock
+  (`SELECT … FOR UPDATE`), so two concurrent requests with the same code cannot both pass.
 
 ## 6. Self-service password reset (e-mail)
 
@@ -91,7 +102,14 @@ A session created after the password step but before MFA has
 - `POST /auth/password/forgot` always answers the same 202 message, whether or not the account
   exists (no account enumeration); the work runs in the background so timing does not reveal it
   either. Only active, **local** accounts with a password get a mail; SSO accounts never do.
-- The link is `{public_url}/login/reset#token=…`. The token sits in the URL fragment, so it is
+- The link is `{public_url}/login/reset#token=…`. The public URL is a setting
+  `settings.manage` holders can change (audited `notification.settings`). An operator can
+  pin it with the environment variable **`VEXORA_PUBLIC_URL`**: then reset links and SSO callback
+  URLs always use the pinned value. **Without a pin, accounts holding privileged permissions
+  (over all their roles) get no reset mail** (audited failure, reason
+  `privileged_needs_pinned_url`), because a lower administrator could otherwise point a
+  Super Admin's reset link at a host they control; another administrator resets them instead.
+  The token sits in the URL fragment, so it is
   never sent to the server in a request line or logged by proxies; the page reads it and removes
   it from the address bar. Only its SHA-256 hash is stored (`password_reset_tokens`).
 - Tokens are valid **30 minutes**, single use, and a new request invalidates older ones.
@@ -118,14 +136,27 @@ brokering), which then signs users in to VEXORA with OIDC.
   and HMAC algorithms are rejected; RSA keys must be ≥ 2048 bits. Claims checked: `iss`,
   `aud` (and `azp` with several audiences), `exp` / `iat` (120 s skew), `nonce`, `sub`.
 - The redirect URI is `{public_url}/api/v1/auth/sso/{key}/callback` (shown on the provider card
-  to register at the IdP).
+  to register at the IdP; `VEXORA_PUBLIC_URL`, when set, wins over the setting). The IdP only
+  sends codes to redirect URIs registered there, so a changed public URL breaks sign-in rather
+  than leaking codes.
 
 **Accounts**
-- A user is matched by the stored link (`user_identities`: provider + `sub`), then by e-mail
-  (refused when the IdP sends no e-mail or says `email_verified: false`):
+- A user is matched by the stored link (`user_identities`: provider + `sub`), then by e-mail.
+  Matching or creating by e-mail needs `email_verified: true` from the provider (refused when the
+  IdP sends no e-mail, no claim, or `email_verified: false`), with one opt-in exception:
+  - *Trust e-mail addresses from this provider* (`trust_email`, default off; needs every
+    privileged permission like all provider settings): for providers that never send
+    `email_verified` (Microsoft Entra ID), an address **without** the claim counts as verified.
+    An explicit `false` is still refused, and **an existing account with privileged permissions
+    is never matched** this way (`no_account`). Only enable it when users cannot choose their
+    address at the provider (e.g. a single-tenant Entra ID), ideally with allowed domains. The
+    flag is stored in the provider's `role_mapping` JSON under the reserved key `$options`
+    (group names cannot start with `$`); the API exposes it as `trust_email`.
   - an existing SSO account with that e-mail is linked;
   - a **local** account is linked only if the provider has *Link local accounts with the same
-    e-mail* on; linking removes the local password (audited `user.sso_link`). Otherwise sign-in is refused (`local_account`), so an IdP
+    e-mail* on and the account holds no privileged permission; linking removes the local password
+    and **signs out the account's existing sessions** (audited `user.sso_link` with
+    `sessions_revoked`). Otherwise sign-in is refused (`local_account`), so an IdP
     can never silently take over a local account;
   - otherwise a new account is created only with *Create accounts on first sign-in*.
 - *Allowed e-mail domains* restrict who may sign in through a provider.
@@ -135,13 +166,19 @@ brokering), which then signs users in to VEXORA with OIDC.
 - *Groups claim* (dotted path, e.g. `groups` or `realm_access.roles`) is mapped to VEXORA roles
   in an explicit mapping. With *Sync roles* on, the roles named in the mapping are granted or
   removed on every sign-in to match the groups; roles not in the mapping are left alone.
-- **Super Admin cannot be mapped**; it is only granted inside VEXORA. A user who ends up with no
+- **Super Admin cannot be mapped**; it is only granted inside VEXORA. Neither can any role that
+  holds every privileged permission (a Super Admin clone); a mapped role widened to that later
+  is ignored at sign-in (neither granted nor removed). Mapping a role is subject to the grant
+  ceiling: the editor must hold its privileged permissions. A user who ends up with no
   role is refused (`no_role`). Role changes are audited (`user.roles_update`).
 
 **MFA**
 - VEXORA MFA still applies to SSO users (organisation-mandatory MFA included), unless the
-  provider has *Accept the provider's MFA* on **and** the ID token asserts MFA (`amr` contains
-  `mfa`/`otp`/`hwk`/`swk`/…, or an MFA `acr`). Such sessions are marked `auth_method = sso_mfa`
+  provider has *Accept the provider's MFA* on **and** the ID token asserts MFA: `amr` contains
+  `mfa`/`otp`/`hwk`/`swk`/`fido`/…, or `acr` is **exactly** a known MFA value (`mfa`, the PAPE
+  `…/multi-factor` URIs, `phr`, `phrh`, `urn:okta:loa:2fa:any`) or one of the provider's
+  *Additional MFA acr values* (`mfa_acr_values`, e.g. a Keycloak LoA; stored under `$mfa_acr`).
+  `acr` is never matched by substring (`nomfa` is not MFA). Such sessions are marked `auth_method = sso_mfa`
   and are not forced into MFA enrolment.
 
 **Provider lifecycle**
@@ -149,8 +186,9 @@ brokering), which then signs users in to VEXORA with OIDC.
   (discovery + JWKS). The key is immutable. An enabled provider cannot be deleted.
 
 **Limitations**
-- SSO users have no VEXORA password, so they cannot disable their own VEXORA MFA or regenerate
-  recovery codes themselves (both need the password); an administrator can reset their MFA.
+- SSO users have no VEXORA password. They enrol VEXORA MFA from a session at most 15 minutes old
+  and regenerate recovery codes with a TOTP or recovery code; disabling their own VEXORA MFA
+  still needs a password, so an administrator resets it.
 - Deleting a provider leaves its users without a sign-in method until an administrator sets
   a password for them (Users → Reset password).
 - No single logout (signing out of VEXORA does not sign out of the IdP), no SCIM provisioning.

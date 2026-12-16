@@ -15,6 +15,7 @@ import { api, errorLines } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { formatRelative } from "@/lib/format"
 import { cn } from "@/lib/utils"
+import { safeHref } from "@/lib/safe-href"
 
 interface Item { id: string; source: string; source_name: string; title: string; url: string; summary: string | null; cves: string[]; affects: Record<string, number>; published_at: string }
 interface Feed { enabled: boolean; last_fetch: string | null; last_result: Record<string, { items?: number; new?: number; error?: string }> | null; items: Item[] }
@@ -75,7 +76,7 @@ export function NewsView() {
             return (
               <li key={i.id} className={cn("px-4 py-3", hit && "border-l-2 border-l-sev-critical")}>
                 <div className="flex items-start justify-between gap-3">
-                  <a href={i.url} target="_blank" rel="noopener noreferrer nofollow" className="text-sm font-medium hover:underline">{i.title} <ExternalLink className="inline size-3 text-subtle" /></a>
+                  <a href={safeHref(i.url)} target="_blank" rel="noopener noreferrer nofollow" className="text-sm font-medium hover:underline">{i.title} <ExternalLink className="inline size-3 text-subtle" /></a>
                   <span className="shrink-0 text-[11px] text-subtle">{formatRelative(i.published_at)}</span>
                 </div>
                 <p className="mt-0.5 text-[11px] text-subtle">{i.source_name}</p>

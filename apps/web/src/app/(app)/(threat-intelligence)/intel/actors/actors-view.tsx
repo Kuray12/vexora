@@ -22,6 +22,7 @@ import { formatDateTime, formatRelative } from "@/lib/format"
 import { useDebounced } from "@/lib/hooks"
 import type { Page } from "@/lib/types"
 import { cn } from "@/lib/utils"
+import { safeHref } from "@/lib/safe-href"
 
 const PAGE_SIZE = 50
 const KINDS = Object.keys(ACTOR_KIND_LABEL) as ActorKind[]
@@ -193,7 +194,7 @@ function ActorPanel({ id, onClose, onTechnique }: { id: string; onClose: () => v
         {a.external_refs.length > 0 && (
           <div><p className="mb-0.5 font-medium">References</p>
             <ul className="space-y-0.5">{a.external_refs.map((r, i) => (
-              <li key={i} className="truncate">{r.url ? <a className="text-primary hover:underline" href={r.url} target="_blank" rel="noreferrer noopener">{r.source}{r.id && ` ${r.id}`}</a> : <span>{r.source} {r.id}</span>}</li>
+              <li key={i} className="truncate">{r.url ? <a className="text-primary hover:underline" href={safeHref(r.url)} target="_blank" rel="noreferrer noopener">{r.source}{r.id && ` ${r.id}`}</a> : <span>{r.source} {r.id}</span>}</li>
             ))}</ul></div>
         )}
       </div>

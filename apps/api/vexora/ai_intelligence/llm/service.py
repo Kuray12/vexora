@@ -21,7 +21,7 @@ from vexora.ai_intelligence.llm.providers import (
     ProviderError,
 )
 from vexora.api.context import Actor
-from vexora.api.errors import Conflict
+from vexora.api.errors import Conflict, ValidationFailed
 from vexora.core.audit import service as audit
 from vexora.core.security import crypto
 from vexora.db.base import utcnow
@@ -323,6 +323,14 @@ async def update_provider(
         )
         if taken:
             raise Conflict("A provider with this name already exists.", code="provider_name_taken")
+    if p.api_key_encrypted and api_key is None and (cfg.base_url, cfg.kind) != (p.base_url, p.kind):
+        # The stored key must never follow the provider to a new destination chosen by
+        # someone who cannot read it: re-enter it (or remove it) with the new URL.
+        raise ValidationFailed(
+            "Re-enter the API key when changing the provider URL. "
+            "The stored key is never sent to a new endpoint.",
+            code="credentials_required_on_endpoint_change",
+        )
     new_key = api_key.api_key if api_key is not None else None
     check_key_policy(cfg, new_key, has_stored_key=bool(p.api_key_encrypted) and api_key is None)
     diff = {

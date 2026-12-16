@@ -22,6 +22,7 @@ import { formatDateTime, formatRelative } from "@/lib/format"
 import { toastError, useDebounced } from "@/lib/hooks"
 import type { Page } from "@/lib/types"
 import { cn } from "@/lib/utils"
+import { safeHref } from "@/lib/safe-href"
 
 const PAGE_SIZE = 50
 const LEVELS = ["critical", "high", "medium", "low", "informational"] as const
@@ -121,7 +122,7 @@ export function LibraryTab({ initialRule }: { initialRule: string | null }) {
                 <li key={s.key}>
                   <button type="button" className={cn("font-medium hover:underline", source === s.key ? "text-primary" : "text-foreground")} onClick={() => reset(() => setSource(source === s.key ? "" : s.key))}>{s.name}</button>
                   {" "}· release {s.release} · {s.rules.toLocaleString()} rules ·{" "}
-                  {s.license_url ? <a className="text-primary hover:underline" href={s.license_url} target="_blank" rel="noreferrer noopener">{s.license}</a> : s.license}
+                  {s.license_url ? <a className="text-primary hover:underline" href={safeHref(s.license_url)} target="_blank" rel="noreferrer noopener">{s.license}</a> : s.license}
                 </li>
               ))}
             </ul>
@@ -135,7 +136,7 @@ export function LibraryTab({ initialRule }: { initialRule: string | null }) {
             {m.siems.map((s) => (
               <div key={s.id} className="mb-2">
                 <p className="flex items-center gap-2"><span className="font-medium">{s.name}</span>
-                  <span className="text-subtle">{VENDOR_LABEL[s.vendor]} · {s.index ?? "not checked yet"}{s.checked_at && ` · ${s.window} · checked ${formatRelative(s.checked_at)}`}</span>
+                  <span className="text-subtle">{VENDOR_LABEL[s.vendor]} · {s.index ?? (s.error ? "check failed" : s.checked_at ? "no index found" : "not checked yet")}{s.checked_at && ` · ${s.window} · ${s.error ? "last attempt" : "checked"} ${formatRelative(s.checked_at)}`}</span>
                   {manage && s.validated && <RefreshButton id={s.id} onDone={invalidate} />}
                 </p>
                 {s.error ? <p className="text-sev-critical">{s.error}</p> : s.checked_at && (
@@ -156,28 +157,28 @@ export function LibraryTab({ initialRule }: { initialRule: string | null }) {
         </div>
       )}
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_480px]">
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px] 2xl:grid-cols-[minmax(0,1fr)_460px]">
         <div className="min-w-0 rounded-lg border bg-card">
           <div className="flex flex-col gap-2 border-b p-2">
-            <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
-              <div className="relative lg:w-72">
+            <div className="grid gap-2 sm:grid-cols-2 2xl:grid-cols-[minmax(0,1.4fr)_repeat(4,minmax(0,1fr))]">
+              <div className="relative min-w-0 sm:col-span-2 2xl:col-span-1">
                 <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-subtle" aria-hidden />
-                <Input aria-label="Search library" placeholder="Title, description, path or rule id" className="h-8 pl-8 text-xs" value={q} onChange={(e) => reset(() => setQ(e.target.value))} />
+                <Input aria-label="Search library" placeholder="Search rules" title="Searches title, description, path and rule id" className="h-8 pl-8 text-xs" value={q} onChange={(e) => reset(() => setQ(e.target.value))} />
               </div>
-              <select aria-label="Availability filter" className="h-8 rounded-md border bg-background px-2 text-xs" value={avail} onChange={(e) => reset(() => setAvail(e.target.value as Avail))}>
+              <select aria-label="Availability filter" className="h-8 w-full min-w-0 truncate rounded-md border bg-background px-2 text-xs" value={avail} onChange={(e) => reset(() => setAvail(e.target.value as Avail))}>
                 <option value="all">All rules</option>
                 <option value="ready">Ready: runs on my SIEM, data present</option>
                 <option value="nodata">Runs on my SIEM, no data yet</option>
                 <option value="unsupported">Not supported on my SIEM</option>
               </select>
-              <select aria-label="Enabled filter" className="h-8 rounded-md border bg-background px-2 text-xs" value={enabledF} onChange={(e) => reset(() => setEnabledF(e.target.value as typeof enabledF))}>
-                <option value="all">Enabled and disabled</option><option value="on">Enabled only</option><option value="off">Disabled only</option>
+              <select aria-label="Enabled filter" className="h-8 w-full min-w-0 truncate rounded-md border bg-background px-2 text-xs" value={enabledF} onChange={(e) => reset(() => setEnabledF(e.target.value as typeof enabledF))}>
+                <option value="all">On and off</option><option value="on">On only</option><option value="off">Off only</option>
               </select>
-              <select aria-label="Product filter" className="h-8 rounded-md border bg-background px-2 text-xs" value={product} onChange={(e) => reset(() => setProduct(e.target.value))}>
+              <select aria-label="Product filter" className="h-8 w-full min-w-0 truncate rounded-md border bg-background px-2 text-xs" value={product} onChange={(e) => reset(() => setProduct(e.target.value))}>
                 <option value="">Any log source</option>
                 {m?.products.map((p) => <option key={p.product} value={p.product}>{p.product} ({p.rules})</option>)}
               </select>
-              <select aria-label="Source filter" className="h-8 rounded-md border bg-background px-2 text-xs" value={source} onChange={(e) => reset(() => setSource(e.target.value))}>
+              <select aria-label="Source filter" className="h-8 w-full min-w-0 truncate rounded-md border bg-background px-2 text-xs" value={source} onChange={(e) => reset(() => setSource(e.target.value))}>
                 <option value="">All sources</option>
                 {m?.sources.map((s) => <option key={s.key} value={s.key}>{s.short} ({s.rules})</option>)}
               </select>
@@ -197,9 +198,9 @@ export function LibraryTab({ initialRule }: { initialRule: string | null }) {
           {list.isPending ? <LoadingState /> : list.isError ? <ErrorState error={list.error} /> :
             list.data.items.length === 0 ? <EmptyState title="No rules match these filters" /> : (
               <>
-                <div className="overflow-x-auto" data-testid="library-table">
-                  <Table>
-                    <TableHeader><TableRow><TableHead className="w-10">On</TableHead><TableHead>Rule</TableHead><TableHead>Level</TableHead><TableHead>Log source</TableHead><TableHead>My SIEM</TableHead><TableHead className="text-right">Matches</TableHead></TableRow></TableHeader>
+                <div data-testid="library-table">
+                  <Table className="table-fixed">
+                    <TableHeader><TableRow><TableHead className="w-14">On</TableHead><TableHead>Rule</TableHead><TableHead className="w-[88px]">Level</TableHead><TableHead className="w-[104px]">My SIEM</TableHead><TableHead className="w-[72px] text-right">Matches</TableHead></TableRow></TableHeader>
                     <TableBody>
                       {list.data.items.map((r) => (
                         <TableRow key={r.id} className={cn("cursor-pointer", selected === r.id && "bg-muted/70")} onClick={() => setSelected(r.id)}>
@@ -208,12 +209,14 @@ export function LibraryTab({ initialRule }: { initialRule: string | null }) {
                               disabled={!manage || toggle.isPending || (!r.enabled && !r.for_my_siem.runnable)}
                               onCheckedChange={(v) => toggle.mutate({ id: r.id, enabled: v })} />
                           </TableCell>
-                          <TableCell className="max-w-md">
-                            <span className="line-clamp-1 font-medium">{r.source === "agentic" && <Badge variant="ai" className="mr-1">agentic</Badge>}{r.title}</span>
-                            <span className="line-clamp-1 text-[11px] text-subtle">by {r.author ?? "unknown"} · {r.upstream_status}{r.techniques.length > 0 && ` · ${r.techniques.slice(0, 3).join(", ")}`}</span>
+                          <TableCell className="min-w-0 whitespace-normal">
+                            <span className="block truncate font-medium" title={r.title}>{r.source === "agentic" && <Badge variant="ai" className="mr-1">agentic</Badge>}{r.title}</span>
+                            <span className="block truncate text-[11px] text-subtle">
+                              <span className="font-mono text-muted-foreground">{Object.values(r.logsource).join(" / ")}</span>
+                              {" · "}{r.author ?? "unknown"} · {r.upstream_status}{r.techniques.length > 0 && ` · ${r.techniques.slice(0, 3).join(", ")}`}
+                            </span>
                           </TableCell>
                           <TableCell>{r.level && <Badge variant={LEVEL_VARIANT[r.level as keyof typeof LEVEL_VARIANT] ?? "outline"} className="capitalize">{r.level}</Badge>}</TableCell>
-                          <TableCell className="font-mono text-[11px] text-muted-foreground">{Object.values(r.logsource).join(" / ")}</TableCell>
                           <TableCell><SiemStatus r={r} /></TableCell>
                           <TableCell className="tabular text-right text-xs">
                             {r.run ? <>{r.run.hits_total}{r.run.last_status === "noisy" && <Badge variant="warning" className="ml-1">noisy</Badge>}{r.run.last_status === "error" && <Badge variant="critical" className="ml-1">error</Badge>}</> : <span className="text-subtle">—</span>}
@@ -277,7 +280,7 @@ function LibraryRulePanel({ id, onClose, onToggle, busy }: { id: string; onClose
         </div>
         {!r.for_my_siem.runnable && <p className="text-muted-foreground">Cannot run on your SIEM: {r.for_my_siem.reason}.</p>}
         {r.for_my_siem.runnable && !r.for_my_siem.data_available && <p className="text-sev-medium">Needs {NEED_LABEL[r.for_my_siem.need ?? ""] ?? r.for_my_siem.need}; none were found in your SIEM in the last 7 days, so it cannot fire yet.</p>}
-        <p><span className="text-subtle">Author: </span>{r.author ?? "unknown"} · <a className="text-primary hover:underline" href={r.url} target="_blank" rel="noreferrer noopener">rule on GitHub <ExternalLink className="inline size-3" /></a> · {r.license}</p>
+        <p><span className="text-subtle">Author: </span>{r.author ?? "unknown"} · <a className="text-primary hover:underline" href={safeHref(r.url)} target="_blank" rel="noreferrer noopener">rule on GitHub <ExternalLink className="inline size-3" /></a> · {r.license}</p>
         {r.description && <p className="text-muted-foreground">{r.description}</p>}
         {r.falsepositives.length > 0 && <p><span className="text-subtle">False positives: </span>{r.falsepositives.join("; ")}</p>}
         {r.techniques.length > 0 && <p><span className="text-subtle">ATT&amp;CK: </span><span className="font-mono">{r.techniques.join(", ")}</span></p>}
@@ -304,7 +307,7 @@ function LibraryRulePanel({ id, onClose, onToggle, busy }: { id: string; onClose
             </div>
           ))}
           {vendors.includes("wazuh") && <p className="mt-0.5 text-subtle">Wazuh keyword fields match case-sensitively, while Sigma intends case-insensitive matching: some variants may be missed.</p>}</div>
-        {r.references.length > 0 && <div><p className="mb-0.5 font-medium">References</p><ul>{r.references.map((u) => <li key={u} className="truncate"><a className="text-primary hover:underline" href={u} target="_blank" rel="noreferrer noopener">{u}</a></li>)}</ul></div>}
+        {r.references.length > 0 && <div><p className="mb-0.5 font-medium">References</p><ul>{r.references.map((u) => <li key={u} className="truncate"><a className="text-primary hover:underline" href={safeHref(u)} target="_blank" rel="noreferrer noopener">{u}</a></li>)}</ul></div>}
       </div>
     </Panel>
   )

@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from vexora.api.context import client_ip
 from vexora.api.errors import NotFound, ValidationFailed
+from vexora.automation.response.capabilities import canonical_ip_str, in_networks
 from vexora.automation.response.feed import repository as repo
 from vexora.automation.response.feed.auth import USERNAME, challenge, presented_password
 from vexora.core.audit import service as audit
@@ -84,18 +85,25 @@ async def _feed_connector(db: AsyncSession, connector_id: uuid.UUID) -> Connecto
 async def pull_feed(connector_id: uuid.UUID, request: Request, db: DB) -> Response:
     """Plain-text list, one address per line. Every refusal gets the same 401."""
     ip = client_ip(request)
-    if not await request.app.state.rate_limiter.hit(
-        f"feed:{ip or 'unknown'}", PULLS_PER_MINUTE, 60
-    ):
-        return Response("too many requests\n", status_code=429, media_type="text/plain")
-
+    limiter = request.app.state.rate_limiter
     c = await db.get(Connector, connector_id)
     feed = await repo.state(db, connector_id)
     authorised = tokens_match(presented_password(request), feed.token_sha256 if feed else None)
     if not (authorised and feed and c and c.enabled and _response_mode(c) == "feed"):
+        # Failed pulls are limited per client IP (token guessing). Behind a proxy that is not
+        # trusted every caller shares one IP, so this bucket must never gate valid pulls.
+        if not await limiter.hit(f"feed:fail:{ip or 'unknown'}", PULLS_PER_MINUTE, 60):
+            return Response("too many requests\n", status_code=429, media_type="text/plain")
         return challenge()
+    # Valid pulls are limited per feed, so an anonymous flood cannot lock the firewall out.
+    if not await limiter.hit(f"feed:ok:{connector_id}", PULLS_PER_MINUTE, 60):
+        return Response("too many requests\n", status_code=429, media_type="text/plain")
 
-    body = "".join(f"{v}\n" for v in await repo.values(db, connector_id))
+    # Entries are served as canonical addresses (a legacy ::ffff:a.b.c.d row as a.b.c.d), never
+    # one inside the connector's 'never block' ranges, and each address once.
+    protected = (c.config or {}).get("protected_networks")
+    served = dict.fromkeys(canonical_ip_str(v) for v in await repo.values(db, connector_id))
+    body = "".join(f"{v}\n" for v in served if not in_networks(v, protected))
     repo.record_pull(feed, ip)
     await db.commit()
     return Response(body, media_type="text/plain", headers={"Cache-Control": "no-store"})

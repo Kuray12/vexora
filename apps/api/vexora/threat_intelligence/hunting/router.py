@@ -106,6 +106,14 @@ async def run_hunt(
     c = await db.get(Connector, body.connector_id)
     if c is None or c.kind != "siem":
         raise NotFound("Connector not found.")
+    if body.saved_hunt_id is not None:
+        saved = await db.get(SavedHunt, body.saved_hunt_id)
+        if saved is None:
+            raise NotFound("Saved hunt not found.")
+        if saved.connector_id is not None and saved.connector_id != c.id:
+            raise ValidationFailed(
+                "The saved hunt belongs to another connector.", code="saved_hunt_connector"
+            )
     lang = service.language_of(c)
     if lang is None:
         raise ValidationFailed(
@@ -228,8 +236,13 @@ async def list_saved(
 async def save_hunt(
     body: SavedIn, db: DB, auth: AuthContext = Depends(require_permission(PERM))
 ) -> dict[str, Any]:
-    if await db.get(Connector, body.connector_id) is None:
+    c = await db.get(Connector, body.connector_id)
+    if c is None or c.kind != "siem":
         raise NotFound("Connector not found.")
+    if service.language_of(c) is None:
+        raise ValidationFailed(
+            "Hunting is not supported for this connector type yet.", code="hunt_unsupported"
+        )
     s = SavedHunt(id=uuid.uuid4(), created_by_id=auth.user.id, **body.model_dump())
     db.add(s)
     audit.record(

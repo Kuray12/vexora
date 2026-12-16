@@ -120,6 +120,7 @@ def test_install_fast_forwards_builds_migrates_and_switches(repos) -> None:  # t
     assert [s["step"] for s in res["steps"]] == [
         "fetch",
         "verify",
+        "signatures",
         "preflight",
         "checkout",
         "build",

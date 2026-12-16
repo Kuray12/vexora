@@ -64,6 +64,7 @@ function StepCard({ step }: { step: RunStep }) {
             </ul>
           )}
           {out?.summary && <div className="pt-2"><AIReport d={out as AIReportData} /></div>}
+          {step.output_redacted && <p className="text-muted-foreground">Output hidden: it contains data from a module you do not have permission to read.</p>}
           {step.output && (
             <button type="button" onClick={() => setOpen((o) => !o)} className="flex items-center gap-1 text-[11px] text-primary hover:underline">
               <ChevronDown className={cn("size-3 transition-transform", open && "rotate-180")} /> {open ? "Hide" : "Show"} raw output
@@ -152,7 +153,7 @@ export function RunDetailView() {
             </ul>
           </Panel>
 
-          <Panel title="Trigger facts" description="Structured input · not verified against telemetry">
+          <Panel title="Trigger facts" description={r.trigger_redacted ? "Title, references and entities hidden: they need the source module's read permission" : "Structured input · not verified against telemetry"}>
             <pre className="max-h-64 overflow-auto rounded-sm border bg-muted p-2 font-mono text-[11px]">{JSON.stringify(r.trigger, null, 2)}</pre>
           </Panel>
 

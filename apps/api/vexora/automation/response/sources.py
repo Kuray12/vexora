@@ -63,6 +63,9 @@ class _FirewallIngestion(_Ingestion):
     ingest_alerts: Literal["off", "on", "syslog"] = "off"
     ingest_min_severity: Severity = "high"
     syslog_sources: str | None = Field(default=None, max_length=1000)
+    # "any" accepts UDP too. UDP source addresses can be forged by anyone who can reach the
+    # receiver, so "tcp" (TCP or TLS) / "tls" are the safer choices when the device supports them.
+    syslog_transport: Literal["any", "tcp", "tls"] = "any"
 
     @field_validator("syslog_sources")
     @classmethod
@@ -397,6 +400,22 @@ SYSLOG_SOURCES = FieldSpec(
     help="Addresses the device sends syslog from (IPs or a small CIDR). Messages from other "
     "addresses are dropped. Send to the VEXORA syslog receiver: UDP/TCP 514, or TLS 6514.",
 )
+SYSLOG_TRANSPORT = FieldSpec(
+    "syslog_transport",
+    "Syslog transport",
+    "select",
+    required=False,
+    default="tcp",
+    options=["tcp", "tls", "any"],
+    option_labels={
+        "tcp": "TCP or TLS only (recommended)",
+        "tls": "TLS only (6514)",
+        "any": "Any, including UDP",
+    },
+    help="UDP has no handshake, so anyone who can reach the receiver can send messages that "
+    "appear to come from the device's address. Accept UDP only if the device cannot send over "
+    "TCP and the network drops spoofed source addresses.",
+)
 INGEST_LABELS = {
     "off": "Off",
     "on": "On: pull from the product API",
@@ -463,7 +482,7 @@ def _ingest(
                 else ""
             ),
         ),
-        *([SYSLOG_SOURCES] if syslog else []),
+        *([SYSLOG_SOURCES, SYSLOG_TRANSPORT] if syslog else []),
         FieldSpec(
             "ingest_min_severity",
             "Import from severity",

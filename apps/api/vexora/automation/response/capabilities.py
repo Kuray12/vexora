@@ -159,7 +159,9 @@ def validate_target(cap: Capability, target: str, params: dict[str, Any]) -> tup
             raise ValidationFailed(f"'{t[:80]}' is not a valid host name.")
     elif cap.target_type == "ip":
         try:
-            ip = ipaddress.ip_address(t)
+            # ::ffff:a.b.c.d is the IPv4 address a.b.c.d: check and emit it as IPv4 so the
+            # protected-range guard and the firewall see the same address.
+            ip = canonical_ip(ipaddress.ip_address(t))
         except ValueError as exc:
             raise ValidationFailed(f"'{t[:80]}' is not an IP address.") from exc
         if (
@@ -221,9 +223,30 @@ def validate_target(cap: Capability, target: str, params: dict[str, Any]) -> tup
     return t, out
 
 
+def canonical_ip(
+    addr: ipaddress.IPv4Address | ipaddress.IPv6Address,
+) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
+    """IPv4-mapped IPv6 (::ffff:a.b.c.d) as its IPv4 address; anything else unchanged.
+
+    IPv4-compatible (::a.b.c.d) and NAT64 (64:ff9b::/96) forms are refused as reserved by
+    validate_target, so they need no mapping here.
+    """
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+        return addr.ipv4_mapped
+    return addr
+
+
+def canonical_ip_str(value: str) -> str:
+    """``value`` with an IPv4-mapped address rewritten as IPv4; non-IPs are returned unchanged."""
+    try:
+        return str(canonical_ip(ipaddress.ip_address(value.strip())))
+    except ValueError:
+        return value
+
+
 def in_networks(ip: str, cidrs: str | None) -> bool:
     try:
-        addr = ipaddress.ip_address(ip)
+        addr = canonical_ip(ipaddress.ip_address(ip.strip()))
     except ValueError:
         return False
     for part in (cidrs or "").replace(",", " ").split():

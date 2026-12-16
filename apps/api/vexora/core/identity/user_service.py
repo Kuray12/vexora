@@ -79,7 +79,9 @@ async def _load_roles(db: AsyncSession, role_ids: list[uuid.UUID]) -> list[Role]
 
 
 async def _guard_target(db: AsyncSession, actor: Actor, user: User) -> frozenset[str]:
-    perms = await rbac.effective_permissions(db, user.id)
+    # Every assigned role counts, disabled ones too: re-enabling a role would otherwise hand the
+    # privilege back to an account a lower administrator has just taken over.
+    perms = await rbac.assigned_permissions(db, user.id)
     rbac.ensure_can_manage_target(actor, user.id, perms)
     return perms
 

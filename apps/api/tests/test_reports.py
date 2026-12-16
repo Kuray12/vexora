@@ -131,11 +131,18 @@ async def test_report_rbac_generation_download_and_integrity(app) -> None:  # ty
         assert rep["id"] not in [x["id"] for x in listing["items"]]
         assert (await l2.get(f"/api/v1/reports/{rep['id']}/download")).status_code == 404
 
-        # SOC operations report by L2 works and is visible to L1 (ai.read).
+        # SOC operations report by L2 works. It is visible to L1 only if L1 holds a
+        # permission of every section L2's report included.
         r = await l2.post("/api/v1/reports", json={**body, "report_type": "soc_operations"})
         assert r.status_code == 201, r.text
         soc_id = r.json()["id"]
-        assert soc_id in [x["id"] for x in (await l1.get("/api/v1/reports")).json()["items"]]
+        assert soc_id in [x["id"] for x in (await l2.get("/api/v1/reports")).json()["items"]]
+        from vexora.reporting.reports import soc_sections as _sections
+
+        l1_perms = frozenset((await l1.get("/api/v1/auth/me")).json()["permissions"])
+        l1_ok = _sections.reader_may_read(r.json()["parameters"], l1_perms)
+        l1_ids = [x["id"] for x in (await l1.get("/api/v1/reports")).json()["items"]]
+        assert (soc_id in l1_ids) == l1_ok
 
         logs = (await aud.get("/api/v1/audit/logs", params={"category": "reporting"})).json()
         actions = {(i["action"], i["resource_id"]) for i in logs["items"]}

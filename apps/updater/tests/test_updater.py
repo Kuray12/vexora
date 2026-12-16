@@ -319,4 +319,5 @@ def test_bundle_configs_hashes_the_config_blob(tmp_path) -> None:  # type: ignor
             info = tarfile.TarInfo(name)
             info.size = len(data)
             tar.addfile(info, io.BytesIO(data))
-    assert up.bundle_configs(path) == {"reg/vexora-api:1.1.0": "sha256:" + hexd}
+    signed = {"reg/vexora-api:1.1.0": "sha256:" + hexd}
+    assert up.verify_bundle(path, signed) == {"reg/vexora-api:1.1.0": {"sha256:" + hexd}}

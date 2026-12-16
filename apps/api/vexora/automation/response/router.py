@@ -142,7 +142,7 @@ async def preview(
         "target": target,
         "params": params,
         "plan": plan.as_dict(),
-        "plan_sha256": plan.digest(),
+        "plan_sha256": service.bound_digest(plan, c),
     }
 
 

@@ -285,19 +285,22 @@ async def _notify(
             try:
                 url = crypto.decrypt(wh["url_enc"], purpose=PURPOSE)
                 await netguard.check_public_https(url)  # re-checked on every send (DNS)
-                r = await http.post(
-                    url,
-                    json={
-                        "source": "vexora",
-                        "type": "agent_task.run",
-                        "task": name,
-                        "run_id": str(run_id),
-                        "conversation_id": str(cid),
-                        "state": state,
-                        "agent": (data.get("agent") or {}).get("name"),
-                        "text": text,
-                    },
-                )
+                async with httpx.AsyncClient(
+                    timeout=15, transport=netguard.pinned_transport(public=True)
+                ) as pinned:  # connects to the vetted address only (no DNS rebinding)
+                    r = await pinned.post(
+                        url,
+                        json={
+                            "source": "vexora",
+                            "type": "agent_task.run",
+                            "task": name,
+                            "run_id": str(run_id),
+                            "conversation_id": str(cid),
+                            "state": state,
+                            "agent": (data.get("agent") or {}).get("name"),
+                            "text": text,
+                        },
+                    )
                 out["webhook"] = "sent" if r.status_code < 300 else f"HTTP {r.status_code}"
             except netguard.UnsafeDestination:
                 out["webhook"] = "blocked: the webhook does not resolve to a public address"

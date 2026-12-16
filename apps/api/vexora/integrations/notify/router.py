@@ -12,7 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from vexora.api.errors import Conflict, NotFound, ValidationFailed
+from vexora.api.errors import Conflict, NotFound, PermissionDenied, ValidationFailed
 from vexora.core.audit import service as audit
 from vexora.core.identity.deps import AuthContext, require_permission
 from vexora.core.security import crypto
@@ -27,6 +27,8 @@ READ = require_permission("integrations.read")
 CREATE = require_permission("integrations.create")
 UPDATE = require_permission("integrations.update")
 DELETE = require_permission("integrations.delete")
+# public_url is the base of password-reset and SSO callback links: a platform setting.
+SETTINGS_MANAGE = require_permission("settings.manage")
 
 
 class ChannelIn(BaseModel):
@@ -130,7 +132,7 @@ async def overview(db: DB, _: AuthContext = Depends(READ)) -> dict[str, Any]:
 
 @router.put("/settings")
 async def put_settings(
-    body: SettingsIn, db: DB, auth: AuthContext = Depends(UPDATE)
+    body: SettingsIn, db: DB, auth: AuthContext = Depends(SETTINGS_MANAGE)
 ) -> dict[str, Any]:
     from vexora.core.settings.models import SystemSetting
 
@@ -195,14 +197,36 @@ async def update_channel(
         raise ValidationFailed(
             "Type the channel's name exactly to confirm this change.", code="confirm_name_required"
         )
+    if (body.config is not None or body.secret is not None) and (
+        await service.account_mail_channel_id(db) == c.id
+        and "settings.manage" not in auth.permissions
+    ):
+        # This channel sends password-reset links; its server is a platform setting.
+        raise PermissionDenied(
+            "This channel sends account e-mail (Settings → Security); changing its server or "
+            "password needs settings.manage.",
+            code="account_mail_channel",
+        )
     changed: list[str] = []
     if body.config is not None or body.secret is not None:
-        c.config = _check(
+        cfg = _check(
             c.kind,
             body.config if body.config is not None else c.config,
             body.secret,
             bool(c.secret_enc),
         )
+        if (
+            c.kind == "email"
+            and c.secret_enc
+            and not body.secret
+            and any(cfg.get(k) != (c.config or {}).get(k) for k in ("smtp_host", "smtp_port"))
+        ):
+            # Never send the stored SMTP password to a server it was not entered for.
+            raise ValidationFailed(
+                "Re-enter the SMTP password when changing the server or port.",
+                code="secret_required",
+            )
+        c.config = cfg
         changed.append("config")
     if body.secret:
         c.secret_enc = crypto.encrypt(body.secret.strip(), purpose=service.PURPOSE)

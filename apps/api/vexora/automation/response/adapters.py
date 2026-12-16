@@ -39,10 +39,17 @@ class Plan:
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
 
-    def digest(self) -> str:
-        body = json.dumps(
-            {"calls": self.calls, "resolved": self.resolved}, sort_keys=True, default=str
-        )
+    def digest(self, binding: dict[str, Any] | None = None) -> str:
+        """SHA-256 of the exact requests, optionally bound to the connector endpoint.
+
+        ``binding`` (see ``service.endpoint_binding``) carries the connector id, its settings
+        and the credential version, so an approval does not survive an endpoint change or a
+        credential rotation.
+        """
+        doc: dict[str, Any] = {"calls": self.calls, "resolved": self.resolved}
+        if binding is not None:
+            doc["endpoint"] = binding
+        body = json.dumps(doc, sort_keys=True, default=str)
         return hashlib.sha256(body.encode()).hexdigest()
 
 
@@ -895,15 +902,25 @@ class _IdentityAdapter(ResponseAdapter):
             if p.strip()
         ]
 
-    def _guard(self, capability: str, login: str) -> None:
+    def _guard(self, capability: str, *identifiers: Any) -> None:
+        """Refuse if any identifier of the account matches a protected pattern.
+
+        Called with the raw request target before resolution and again with every canonical
+        identifier the IdP returns (UPN / login, mail, object id), because the IdP resolves an
+        object id, short name or alias to the same protected account.
+        """
         if capability == "identity.enable_user":
             return
-        hit = next((p for p in self.protected if fnmatch.fnmatch(login.lower(), p)), None)
-        if hit:
-            raise ConnectorError(
-                f"{login} matches the protected account pattern '{hit}' (break-glass / admin); "
-                "VEXORA never disables it or revokes its sessions"
-            )
+        for ident in identifiers:
+            if not isinstance(ident, str) or not ident.strip():
+                continue
+            low = ident.strip().lower()
+            hit = next((p for p in self.protected if fnmatch.fnmatchcase(low, p)), None)
+            if hit:
+                raise ConnectorError(
+                    f"{ident} matches the protected account pattern '{hit}' (break-glass / "
+                    "admin); VEXORA never disables it or revokes its sessions"
+                )
 
 
 class EntraID(_IdentityAdapter):
@@ -958,8 +975,9 @@ class EntraID(_IdentityAdapter):
         u = await self._json(
             "GET",
             f"/users/{quote(target)}",
-            params={"$select": "id,userPrincipalName,displayName,accountEnabled"},
+            params={"$select": "id,userPrincipalName,mail,displayName,accountEnabled"},
         )
+        self._guard(capability, target, u.get("userPrincipalName"), u.get("mail"), u.get("id"))
         uid, upn = u["id"], u.get("userPrincipalName") or target
         state = "enabled" if u.get("accountEnabled") else "disabled"
         if capability == "identity.revoke_sessions":
@@ -1008,7 +1026,9 @@ class Okta(_IdentityAdapter):
         self._guard(capability, target)
         u = await self._json("GET", f"/api/v1/users/{quote(target)}")
         uid, status = u["id"], str(u.get("status") or "")
-        login = (u.get("profile") or {}).get("login") or target
+        profile = u.get("profile") or {}
+        self._guard(capability, target, profile.get("login"), profile.get("email"), u.get("id"))
+        login = profile.get("login") or target
         if capability == "identity.revoke_sessions":
             return Plan(
                 f"Okta: clear all sessions of {login}",

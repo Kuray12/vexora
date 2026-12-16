@@ -7,7 +7,7 @@ from httpx import AsyncClient
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
-from tests.conftest import login, make_user
+from tests.conftest import PASSWORD, login, make_user
 from vexora.db.session import get_sessionmaker
 
 
@@ -71,7 +71,9 @@ async def test_mfa_required_policy_restricts_unenrolled_users(client: AsyncClien
             me = (await c.get("/api/v1/auth/me")).json()
             assert "mfa_enrollment_required" in me["restrictions"]
             assert (await c.get("/api/v1/dashboard/summary")).status_code == 403
-            assert (await c.post("/api/v1/auth/mfa/setup")).status_code == 200
+            assert (
+                await c.post("/api/v1/auth/mfa/setup", json={"password": PASSWORD})
+            ).status_code == 200
     finally:
         # The admin itself is now restricted; reset through the service layer.
         from vexora.api.context import Actor

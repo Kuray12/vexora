@@ -217,6 +217,8 @@ spec:
       {{- end }}
 {{- end }}
 {{- if .Values.syslog.enabled }}
+{{- /* UDP stays on unless syslog.udp is explicitly false (also with --reuse-values). */}}
+{{- $udp := ne (toString .Values.syslog.udp) "false" }}
 ---
 # ------------------------------------------------------------------ syslog receiver
 # Firewalls send syslog here. The Service keeps the client source address
@@ -246,11 +248,13 @@ spec:
         - name: syslog
           image: {{ include "vexora.apiImage" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
-          command: ["vexora", "syslog-receiver", "--udp", "5514", "--tcp", "5514"]
+          command: ["vexora", "syslog-receiver", "--udp", {{ ternary "5514" "0" $udp | quote }}, "--tcp", "5514"]
           securityContext: {{ toYaml .Values.securityContext | nindent 12 }}
           env: {{ include "vexora.apiEnv" . | nindent 12 }}
           ports:
+            {{- if $udp }}
             - { name: syslog-udp, containerPort: 5514, protocol: UDP }
+            {{- end }}
             - { name: syslog-tcp, containerPort: 5514, protocol: TCP }
           resources: {{ toYaml .Values.syslog.resources | nindent 12 }}
       {{- with .Values.nodeSelector }}
@@ -278,6 +282,8 @@ spec:
   selector:
     {{- include "vexora.selector" (dict "root" . "component" "syslog") | nindent 4 }}
   ports:
+    {{- if $udp }}
     - { name: syslog-udp, port: {{ .Values.syslog.service.port }}, targetPort: 5514, protocol: UDP }
+    {{- end }}
     - { name: syslog-tcp, port: {{ .Values.syslog.service.port }}, targetPort: 5514, protocol: TCP }
 {{- end }}

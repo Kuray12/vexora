@@ -22,6 +22,7 @@ import { useAuth } from "@/lib/auth"
 import { formatRelative } from "@/lib/format"
 import { toastError } from "@/lib/hooks"
 import type { CatalogItem, SkillReview } from "@/lib/skills"
+import { safeHref } from "@/lib/safe-href"
 
 const AGENT_LABEL: Record<string, string> = { triage: "L1 Triage", investigator: "L2 Investigator", responder: "L2 Responder", intel: "L2 Intel", hunter: "L3 Hunter" }
 const isOn = (c: CatalogItem) => c.enabled ?? c.state !== "available"
@@ -135,7 +136,7 @@ export function MarketplaceView() {
             <p className="text-xs text-muted-foreground">{review.description}</p>
             {review.source === "community" && (
               <div className="rounded-sm border bg-muted/40 p-2 text-xs" data-testid="community-provenance">
-                <p>Curated by VEXORA from <a className="text-primary hover:underline" href={review.url} target="_blank" rel="noreferrer noopener">{review.publisher}</a> (pinned commit) · licence {review.license}.</p>
+                <p>Curated by VEXORA from <a className="text-primary hover:underline" href={safeHref(review.url)} target="_blank" rel="noreferrer noopener">{review.publisher}</a> (pinned commit) · licence {review.license}.</p>
                 <p className="mt-0.5">Works with any configured AI provider (cloud or local). On install it guides: <span className="font-mono">{review.agents?.join(", ")}</span> (changeable later).</p>
               </div>
             )}

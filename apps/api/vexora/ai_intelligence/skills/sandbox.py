@@ -25,6 +25,7 @@ import ast
 import contextlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -113,6 +114,29 @@ FORBIDDEN_NAMES = frozenset(
     }
 )
 
+# Names that reach attributes, or evaluate code, from a string: a string is invisible to the
+# dunder check below ("__class__" can be built at run time). Refused as attribute, as
+# imported name and as plain name. (getattr itself is in FORBIDDEN_NAMES.)
+STRING_ACCESS_NAMES = frozenset(
+    {
+        "attrgetter",  # operator.attrgetter("__class__")
+        "methodcaller",  # operator.methodcaller("__subclasses__")
+        "Formatter",  # string.Formatter().get_field("0.__class__", ...) returns the object
+        "get_field",
+        "ForwardRef",  # typing: evaluates its string
+        "get_type_hints",  # evaluates string annotations
+        "evaluate_forward_ref",
+        "_evaluate",
+        "_eval_type",
+    }
+)
+# A literal naming one of these, e.g. "{0.__class__}".format(x) or attrgetter's argument.
+DUNDER_STRING = re.compile(
+    r"__(?:class|bases?|mro|subclasses|globals|builtins|dict|code|closure|func|self|"
+    r"module|import|getattribute|getattr|reduce|reduce_ex|init|new|loader|spec|"
+    r"call|getitem|traceback|frame|f_\w+|tb_\w+|gi_\w+|cr_\w+)__"
+)
+
 
 # --------------------------------------------------------------------------- static review
 
@@ -145,11 +169,24 @@ def check_code(code: Any) -> list[str]:
                 errors.append("relative imports are not allowed")
             elif not _module_ok(mod) and not any(_module_ok(f"{mod}.{a.name}") for a in node.names):
                 errors.append(f"import from '{mod}' is not allowed")
+            for a in node.names:
+                if a.name in STRING_ACCESS_NAMES or a.name == "*":
+                    errors.append(f"import of '{a.name}' from '{mod}' is not allowed")
         elif isinstance(node, ast.Name):
-            if node.id in FORBIDDEN_NAMES or (node.id.startswith("__") and node.id != "__name__"):
+            if (
+                node.id in FORBIDDEN_NAMES
+                or node.id in STRING_ACCESS_NAMES
+                or (node.id.startswith("__") and node.id != "__name__")
+            ):
                 errors.append(f"use of '{node.id}' is not allowed (line {node.lineno})")
         elif isinstance(node, ast.Attribute) and node.attr.startswith("__"):
             errors.append(f"dunder attribute '{node.attr}' is not allowed (line {node.lineno})")
+        elif isinstance(node, ast.Attribute) and node.attr in STRING_ACCESS_NAMES:
+            errors.append(f"use of '{node.attr}' is not allowed (line {node.lineno})")
+        elif isinstance(node, ast.Constant) and isinstance(node.value, (str, bytes)):
+            text = node.value if isinstance(node.value, str) else node.value.decode("latin-1")
+            if DUNDER_STRING.search(text):
+                errors.append(f"a string naming a dunder attribute (line {node.lineno})")
         elif isinstance(node, (ast.Global, ast.Nonlocal)):
             continue
     return sorted(set(errors))[:20]
@@ -310,14 +347,17 @@ reads = tuple({os.path.normcase(os.path.realpath(p)) for p in
                 os.path.dirname(os.__file__)) if p})
 DENY = ("socket.", "subprocess.", "os.system", "os.exec", "os.posix_spawn", "os.spawn",
         "os.fork", "os.kill", "os.killpg", "os.startfile", "ctypes.", "winreg.", "pty.",
-        "sys.addaudithook", "os.add_dll_directory", "sys.remote_exec", "webbrowser.")
+        "sys.addaudithook", "os.add_dll_directory", "sys.remote_exec", "webbrowser.",
+        "os.listdrives", "os.listmounts", "os.listvolumes")
 BAD_MODULES = {"ctypes", "_ctypes", "socket", "_socket", "ssl", "_ssl", "subprocess",
                "_posixsubprocess", "multiprocessing", "_multiprocessing", "pty", "fcntl",
                "mmap", "resource", "signal", "winreg", "_winapi", "msvcrt", "nt", "posix"}
 PATH_EVENTS = {"os.listdir", "os.scandir", "os.remove", "os.rename", "os.rmdir", "os.mkdir",
                "os.chmod", "os.chown", "os.symlink", "os.link", "os.truncate", "os.utime",
                "os.chdir", "shutil.copyfile", "shutil.copytree", "shutil.rmtree",
-               "shutil.move", "os.walk", "glob.glob", "os.setxattr", "os.removexattr"}
+               "shutil.move", "os.walk", "glob.glob", "os.setxattr", "os.removexattr",
+               "os.getxattr", "os.listxattr", "os.chflags", "os.fwalk", "shutil.chown",
+               "shutil.make_archive", "shutil.unpack_archive"}
 busy = [False]
 def inside(p, bases):
     try:
@@ -349,6 +389,29 @@ def hook(event, args):
                     raise PermissionError("sandbox: file access outside the job directory")
     finally:
         busy[0] = False
+# File metadata calls raise no audit event (os.stat, os.lstat, os.access, os.statvfs,
+# os.readlink, os.pathconf and the os.path checks built on them), so they are wrapped:
+# metadata of the job directory and the read-only standard library only.
+def guard(fn):
+    def wrapped(*a, **kw):
+        path = a[0] if a else kw.get("path", ".")
+        if not busy[0] and not isinstance(path, int):
+            busy[0] = True
+            try:
+                ok = kw.get("dir_fd") is None and (inside(path, (root,)) or inside(path, reads))
+            finally:
+                busy[0] = False
+            if not ok:
+                raise PermissionError("sandbox: file access outside the job directory")
+        return fn(*a, **kw)
+    return wrapped
+for mod, names in ((os, ("stat", "lstat", "access", "statvfs", "readlink", "pathconf")),
+                   (os.path, ("exists", "lexists", "isfile", "isdir", "islink", "isjunction",
+                              "ismount", "isdevdrive", "getsize", "getmtime", "getatime",
+                              "getctime", "samefile", "realpath"))):
+    for n in names:
+        if hasattr(mod, n):
+            setattr(mod, n, guard(getattr(mod, n)))
 real_stdout = sys.stdout
 sys.addaudithook(hook)
 scope = {"__name__": "__main__", "INPUT": data, "RESULT": None}

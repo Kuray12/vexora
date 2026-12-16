@@ -20,6 +20,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from vexora.core.security import netguard
 from vexora.integrations.connectors import tls
 from vexora.integrations.connectors.base import (
     CanonicalAlert,
@@ -183,6 +184,15 @@ def entity(out: list[dict[str, str]], typ: str, value: Any) -> None:
         out.append({"type": typ, "value": v})
 
 
+def _resolve_failed(exc: object) -> str:
+    """Operator-readable message for a host name that does not resolve (DNS, not a block)."""
+    return (
+        f"connection failed: {exc} from the VEXORA server (DNS, not blocked by VEXORA). "
+        "Check the DNS server the VEXORA host and its containers use, or put the IP address "
+        "in the URL and the host name under TLS server name."
+    )
+
+
 class HttpAdapterBase:
     """HTTP client with VEXORA's TLS policy (never disables verification)."""
 
@@ -214,17 +224,21 @@ class HttpAdapterBase:
             if self.plain_http
             else ("ca" if ca_pem else ("pinned" if self.pin else "system"))
         )
-        verify: Any = True
-        if transport is None and not self.plain_http:
-            if self.pin:
+        if transport is None:
+            inner: httpx.AsyncBaseTransport
+            if self.plain_http:
+                inner = httpx.AsyncHTTPTransport()
+            elif self.pin:
                 ctx = tls.build_context(ca_pem, pin_only=not ca_pem)
-                transport = tls.PinnedTransport(ctx, self.pin)
+                inner = tls.PinnedTransport(ctx, self.pin)
             else:
-                verify = tls.build_context(ca_pem)
+                inner = httpx.AsyncHTTPTransport(verify=tls.build_context(ca_pem))
+            # Every connect goes to the address that was vetted (no DNS-rebinding window);
+            # Host and TLS server name stay on the configured hostname (or server_name).
+            transport = netguard.PinnedTransport(inner, vet=self._vet)
         self._client = httpx.AsyncClient(
             base_url=self.url,
             auth=auth,
-            verify=verify,
             timeout=timeout,
             follow_redirects=False,
             transport=transport,
@@ -238,6 +252,19 @@ class HttpAdapterBase:
     async def aclose(self) -> None:
         await self._client.aclose()
 
+    async def _vet(self, host: str, port: int) -> list[Any]:
+        """Connect-time check for the pinned transport: never metadata / link-local, and for
+        plain http only non-public (or declared internal) addresses."""
+        addrs = await netguard.vet_not_metadata(host, port)
+        if self.plain_http and any(
+            a.is_global and not any(a in n for n in self.internal_networks) for a in addrs
+        ):
+            raise netguard.UnsafeDestination(
+                f"plain http:// is only allowed to a local network address; {host} resolves "
+                "to a public address"
+            )
+        return addrs
+
     async def _require_local_host(self) -> None:
         """Plain HTTP only to hosts that resolve exclusively to non-public addresses,
         or to networks the administrator declared internal on this connector."""
@@ -248,7 +275,7 @@ class HttpAdapterBase:
                 host, port, type=socket.SOCK_STREAM
             )
         except OSError as exc:
-            raise ConnectorError(f"connection failed: cannot resolve {host}: {exc}") from exc
+            raise ConnectorError(_resolve_failed(f"cannot resolve {host}")) from exc
         addrs = {ipaddress.ip_address(i[4][0].split("%")[0]) for i in infos}
         public = sorted(
             str(a) for a in addrs if a.is_global and not any(a in n for n in self.internal_networks)
@@ -264,10 +291,10 @@ class HttpAdapterBase:
 
     async def request(self, method: str, path: str, **kw: Any) -> httpx.Response:
         if not self._metadata_checked:
-            from vexora.core.security import netguard
-
             try:  # never the cloud metadata service, whatever the scheme
                 await netguard.check_not_metadata(self.url)
+            except netguard.ResolveFailed as exc:
+                raise ConnectorError(_resolve_failed(exc)) from exc
             except netguard.UnsafeDestination as exc:
                 raise ConnectorError(f"connection refused by VEXORA: {exc}") from exc
             self._metadata_checked = True
@@ -278,6 +305,10 @@ class HttpAdapterBase:
             r = await self._client.request(method, path, extensions=ext, **kw)
         except tls.TLSPinMismatch:
             raise
+        except netguard.ResolveFailed as exc:  # a DNS problem, not a block
+            raise ConnectorError(_resolve_failed(exc)) from exc
+        except netguard.UnsafeDestination as exc:  # raised by the pinned transport at connect
+            raise ConnectorError(f"connection refused by VEXORA: {exc}") from exc
         except httpx.ConnectError as exc:
             raise ConnectorError(f"connection failed: {exc}") from exc
         except httpx.TimeoutException as exc:

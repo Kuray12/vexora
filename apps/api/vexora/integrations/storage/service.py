@@ -161,5 +161,20 @@ async def get(db: AsyncSession, object_id: uuid.UUID) -> tuple[StoredObject, byt
     return obj, data
 
 
+async def discard(db: AsyncSession, connector_id: uuid.UUID | None, key: str | None) -> bool:
+    """Best-effort removal of an uploaded blob whose database row was rolled back."""
+    c = await db.get(Connector, connector_id) if connector_id else None
+    if c is None or not key:
+        return False
+    store = _build(c)
+    try:
+        await store.delete(key)
+        return True
+    except Exception:  # the provider is unreachable: leave the orphan, never fail the caller
+        return False
+    finally:
+        await store.aclose()
+
+
 def b64(data: bytes) -> str:
     return base64.b64encode(data).decode()

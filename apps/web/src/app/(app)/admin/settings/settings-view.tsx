@@ -18,6 +18,9 @@ import { ME_KEY, useAuth } from "@/lib/auth"
 import { toastError } from "@/lib/hooks"
 import type { PlatformSettings, Providers, RetentionSettings, SecuritySettings } from "@/lib/types"
 
+import { RetentionArchive } from "./retention-archive"
+import { SlaPanel } from "./sla-panel"
+
 const SECURITY_FIELDS: { key: keyof SecuritySettings; label: string; unit: string; min: number; max: number; hint: string }[] = [
   { key: "session_idle_minutes", label: "Idle session timeout", unit: "minutes", min: 5, max: 1440, hint: "Sessions without activity expire after this period." },
   { key: "session_absolute_hours", label: "Maximum session lifetime", unit: "hours", min: 1, max: 72, hint: "Absolute lifetime without “Remember me”." },
@@ -99,7 +102,11 @@ function SettingsForm({ data }: { data: PlatformSettings }) {
         </Panel>
 
         <PasswordResetPanel enabled={sec.self_service_password_reset} editable={editable} saving={save.isPending}
-          onChange={(v) => save.mutate({ security: { self_service_password_reset: v } })} />
+          channelId={(data.security as SecuritySettings & { account_mail_channel_id?: string | null }).account_mail_channel_id ?? null}
+          onChange={(v) => save.mutate({ security: { self_service_password_reset: v } })}
+          onChannel={(id) => save.mutate({ security: { account_mail_channel_id: id ?? "" } })} />
+
+        <SlaPanel data={data.sla} editable={editable} saving={save.isPending} onSave={(p) => save.mutate({ sla: p })} />
 
         <RetentionPanel data={data} editable={editable} onSave={(r) => save.mutate({ retention: r })} saving={save.isPending} />
 
@@ -138,21 +145,33 @@ function SettingsForm({ data }: { data: PlatformSettings }) {
   )
 }
 
-const RETENTION_FIELDS: { key: keyof RetentionSettings; label: string; min: number; hint: string }[] = [
+type RetentionDays = Exclude<keyof RetentionSettings, "archive_to_storage">
+
+const RETENTION_FIELDS: { key: RetentionDays; label: string; min: number; hint: string }[] = [
   { key: "audit_days", label: "Audit log", min: 90, hint: "The hash chain stays verifiable after purging. Minimum 90 days, also enforced by the database." },
   { key: "closed_alert_days", label: "Resolved / false-positive alerts", min: 30, hint: "Alerts linked to an investigation, incident or response action are always kept." },
   { key: "copilot_days", label: "AI Copilot conversations", min: 7, hint: "Measured from the last message." },
   { key: "hunt_run_days", label: "Threat hunting results", min: 7, hint: "Saved hunts are kept; only past run results are removed." },
 ]
 
-function PasswordResetPanel({ enabled, editable, saving, onChange }: {
+interface MailChannel { id: string; kind: string; name: string; enabled: boolean }
+
+function PasswordResetPanel({ enabled, editable, saving, channelId, onChange, onChannel }: {
   enabled: boolean
   editable: boolean
   saving: boolean
+  channelId: string | null
   onChange: (v: boolean) => void
+  onChannel: (id: string | null) => void
 }) {
   // the sign-in page offers it only when the mail channel and public URL are configured too
   const providers = useQuery({ queryKey: ["auth", "providers"], queryFn: () => api<Providers>("/auth/providers") })
+  // Reset mail goes only through the channel pinned here, never one picked automatically.
+  const channels = useQuery({
+    queryKey: ["notifications"],
+    queryFn: () => api<{ channels: MailChannel[] }>("/notifications"),
+  })
+  const mail = (channels.data?.channels ?? []).filter((c) => c.kind === "email")
   const missing = enabled && providers.data && !providers.data.self_service_password_reset
   return (
     <Panel title="Self-service password reset">
@@ -165,13 +184,28 @@ function PasswordResetPanel({ enabled, editable, saving, onChange }: {
           </p>
           {missing && (
             <p className="mt-2 text-xs text-sev-medium" data-testid="reset-missing">
-              Not offered yet: it needs an enabled e-mail channel and the public URL in
+              Not offered yet: it needs the account e-mail channel below (enabled) and the public URL in
               Integrations → Notifications.
             </p>
           )}
         </div>
         <Switch checked={enabled} disabled={!editable || saving} aria-label="Allow password reset by e-mail"
           onCheckedChange={onChange} />
+      </div>
+      <div className="mt-4">
+        <label htmlFor="account-mail-channel" className="text-[13px] font-medium">Account e-mail channel</label>
+        <p className="mb-2 mt-0.5 text-xs text-muted-foreground">
+          The e-mail notification channel whose SMTP server sends password-reset links. Its server and password can
+          then only be changed by users who may change platform settings.
+        </p>
+        <select id="account-mail-channel" data-testid="account-mail-channel"
+          className="h-9 w-full max-w-sm rounded-md border bg-background px-2 text-sm disabled:opacity-60"
+          disabled={!editable || saving || channels.isPending} value={channelId ?? ""}
+          onChange={(e) => onChannel(e.target.value || null)}>
+          <option value="">Not set (no account e-mail)</option>
+          {channelId && !mail.some((c) => c.id === channelId) && <option value={channelId}>{channels.isError ? channelId : "Missing channel"}</option>}
+          {mail.map((c) => <option key={c.id} value={c.id}>{c.name}{c.enabled ? "" : " (disabled)"}</option>)}
+        </select>
       </div>
     </Panel>
   )
@@ -181,10 +215,10 @@ function RetentionPanel({ data, editable, onSave, saving }: { data: PlatformSett
   const [ret, setRet] = useState<RetentionSettings>(data.retention)
   const dirty = RETENTION_FIELDS.some((f) => ret[f.key] !== data.retention[f.key])
   return (
-    <Panel title="Data retention" className="xl:col-span-2" description="Days to keep; 0 keeps forever. The worker applies these once a day and records every purge in the audit log. Incident evidence is immutable and never purged.">
+    <Panel title="Data retention" className="xl:col-span-2" description="Days to keep; 0 keeps forever. Applied once a day and recorded in the audit log; incident evidence is never purged.">
       <form className="flex flex-col gap-4" data-testid="retention" onSubmit={(e) => {
         e.preventDefault()
-        const patch: Partial<RetentionSettings> = {}
+        const patch: Partial<Record<RetentionDays, number>> = {}
         for (const f of RETENTION_FIELDS) if (ret[f.key] !== data.retention[f.key]) patch[f.key] = ret[f.key]
         onSave(patch)
       }}>
@@ -196,6 +230,8 @@ function RetentionPanel({ data, editable, onSave, saving }: { data: PlatformSett
             </Field>
           ))}
         </div>
+        <RetentionArchive enabled={data.retention.archive_to_storage} editable={editable} saving={saving} canDownload={editable}
+          onChange={(v) => onSave({ archive_to_storage: v })} />
         {editable && (
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" disabled={!dirty || saving} onClick={() => setRet(data.retention)}>Discard</Button>

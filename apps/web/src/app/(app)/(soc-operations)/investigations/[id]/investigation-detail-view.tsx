@@ -15,6 +15,7 @@ import { AlertStatusBadge, SeverityBadge } from "@/components/soc-operations/ale
 import { FormError } from "@/components/auth/form-bits"
 import { CreateIncidentDialog, IncidentStatusBadge } from "@/components/soc-operations/incidents/incident-ui"
 import { InvestigationStatusBadge, VerdictBadge } from "@/components/soc-operations/investigations/badges"
+import { SlaTargets } from "@/components/soc-operations/sla/sla-ui"
 import { AI_ASSESSMENT, AIReport, Clamp, type AIReportData } from "@/components/ai-intelligence/ai-report"
 import { EvidenceRefs, type AIStepOutput } from "@/components/ai-intelligence/orchestration/ai-output"
 import { Badge } from "@/components/ui/badge"
@@ -31,7 +32,7 @@ import { useAuth } from "@/lib/auth"
 import { formatDateTime, formatRelative } from "@/lib/format"
 import { toastError } from "@/lib/hooks"
 import type { Incident } from "@/lib/incidents"
-import { STATUS_LABEL, VERDICT_LABEL, type InvestigationDetail, type InvestigationEntry, type Verdict } from "@/lib/investigations"
+import { STATUS_LABEL, VERDICT_LABEL, type AssetRef, type InvestigationDetail, type InvestigationEntry, type Verdict } from "@/lib/investigations"
 import type { Page } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
@@ -112,6 +113,11 @@ export function InvestigationDetailView() {
   const verdictText = concluded ? VERDICT_LABEL[inv.verdict as Verdict] : aiVerdict ? VERDICT_LABEL[aiVerdict] : aiAssess?.label ?? "Needs review"
   const bySev = SEV_ORDER.map((s) => ({ key: s, n: inv.alerts.filter((a) => a.severity === s).length }))
   const types = [...new Set(inv.entities.map((e) => e.type))]
+  const assetById = new Map((inv.assets ?? []).map((a) => [a.id, a]))
+  const assetOf = (name: string) => {
+    const id = inv.asset_names?.[name]
+    return id ? assetById.get(id) : undefined
+  }
   const topPre = inv.alerts.reduce<number | null>((m, a) => (a.prescore != null && (m == null || a.prescore > m) ? a.prescore : m), null)
 
   return (
@@ -251,7 +257,7 @@ export function InvestigationDetailView() {
 
           <TabsContent value="alerts">
             <Panel title="Linked alerts" actions={<Count n={inv.alerts.length} />} bodyClassName="p-0">
-              {inv.alerts.length === 0 ? <p className="px-4 py-4 text-sm text-muted-foreground">No alerts linked. Use Alerts → select → Add to investigation.</p> : (
+              {inv.alerts_restricted ? <p className="px-4 py-4 text-sm text-muted-foreground">Alerts are hidden: viewing them requires the alerts.read permission.</p> : inv.alerts.length === 0 ? <p className="px-4 py-4 text-sm text-muted-foreground">No alerts linked. Use Alerts → select → Add to investigation.</p> : (
                 <table className="w-full text-xs" data-testid="linked-alerts">
                   <thead className="border-b bg-muted/30 text-left text-xs text-muted-foreground">
                     <tr><th className="px-4 py-2 font-medium">Severity</th><th className="py-2 font-medium">Alert</th><th className="hidden py-2 font-medium md:table-cell">Asset</th><th className="py-2 text-center font-medium">Pre-score</th><th className="py-2 font-medium">Status</th><th className="py-2 text-right font-medium">Event time</th><th className="w-10" /></tr>
@@ -294,6 +300,11 @@ export function InvestigationDetailView() {
               </>
             )}
           </section>
+          {inv.sla && (
+            <Panel title="Service level" description="Time to verdict, from when it was opened">
+              <SlaTargets sla={inv.sla} />
+            </Panel>
+          )}
           {inv.risk && <RiskFactors risk={inv.risk} />}
           <Panel title="Entities" description="From linked alerts (structured source fields)">
             {inv.entities.length === 0 ? <p className="text-xs text-muted-foreground">None</p> : (
@@ -301,7 +312,7 @@ export function InvestigationDetailView() {
                 {types.map((t) => (
                   <div key={t}>
                     <p className="mb-1 text-xs font-medium text-muted-foreground">{t} · {inv.entities.filter((e) => e.type === t).length}</p>
-                    <div className="flex flex-wrap gap-1">{inv.entities.filter((e) => e.type === t).map((e) => <Badge key={`${e.type}:${e.value}`} variant="outline" className="font-mono">{e.value}{e.alerts > 1 && <span className="text-subtle">×{e.alerts}</span>}</Badge>)}</div>
+                    <div className="flex flex-wrap gap-1">{inv.entities.filter((e) => e.type === t).map((e) => <EntityChip key={`${e.type}:${e.value}`} e={e} asset={assetOf(e.value)} />)}</div>
                   </div>
                 ))}
               </div>
@@ -390,6 +401,25 @@ function RiskGauge({ score, band }: { score: number; band: string }) {
       <span className={cn("mt-1 text-xs font-medium capitalize", BAND_TONE[band])}>{band} risk</span>
     </div>
   )
+}
+
+const CRIT_CHIP: Record<string, string> = {
+  critical: "border-sev-critical/40 text-sev-critical",
+  high: "border-sev-high/40 text-sev-high",
+  medium: "border-border text-muted-foreground",
+  low: "border-border text-subtle",
+}
+
+function EntityChip({ e, asset }: { e: InvestigationDetail["entities"][number]; asset?: AssetRef }) {
+  const chip = (
+    <Badge variant="outline" className="font-mono">
+      {e.value}{e.alerts > 1 && <span className="text-subtle">×{e.alerts}</span>}
+      {asset?.criticality && <span className={cn("ml-1 rounded border px-1 font-sans text-[10px] font-medium", CRIT_CHIP[asset.criticality])}>{asset.criticality}</span>}
+    </Badge>
+  )
+  if (!asset) return chip
+  const who = [asset.environment, asset.owner].filter(Boolean).join(" · ")
+  return <Link href={`/assets/${asset.id}`} title={`Asset inventory: ${asset.hostname}${who ? ` (${who})` : ""}`}>{chip}</Link>
 }
 
 function RiskFactors({ risk }: { risk: NonNullable<InvestigationDetail["risk"]> }) {

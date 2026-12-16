@@ -65,12 +65,6 @@ DEPENDENCIES: dict[str, Dependency] = {
             "Integrations → EDR / XDR or Network Security",
         ),
         Dependency(
-            "assessment_policy",
-            "Approved, isolated assessment execution policy",
-            "Not available yet",
-        ),
-        Dependency("ci_integration", "CI/CD and repository integration", "Not available yet"),
-        Dependency(
             "agent_implementation",
             "Agent reasoning implementation",
             "Not available yet for this agent",
@@ -327,44 +321,6 @@ AGENTS: tuple[AgentSpec, ...] = (
         ("read_vulnerabilities", "read_assets"),
         ("vulnerability_source",),
         timeout_seconds=300,
-    ),
-    AgentSpec(
-        "penetration_tester",
-        "Penetration Tester",
-        "Performs scoped, explicitly authorised security assessments only.",
-        (
-            "Authorised security assessment",
-            "Attack surface assessment",
-            "Validation of suspected vulnerabilities",
-            "Scoped testing",
-            "Findings and remediation",
-        ),
-        ("scoped_assessment",),
-        ("scope_validation",),
-        ("read_scope",),
-        ("assessment_policy",),
-        max_attempts=1,
-        timeout_seconds=1800,
-        extra={
-            "note": "Planner refuses to schedule without a valid authorised scope; no "
-            "intrusive action without an approved execution policy."
-        },
-    ),
-    AgentSpec(
-        "devsecops_analyst",
-        "DevSecOps Analyst",
-        "Reviews CI/CD, dependency, container and configuration security.",
-        (
-            "CI/CD security review",
-            "Dependency risk analysis",
-            "Container/configuration security",
-            "Secure development recommendations",
-        ),
-        ("pipeline_review",),
-        ("dependency_risk",),
-        ("read_repositories",),
-        ("ci_integration",),
-        timeout_seconds=600,
     ),
     AgentSpec(
         "reporting_analyst",

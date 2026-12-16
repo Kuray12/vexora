@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 import anthropic
 import httpx
 
+from vexora.core.security import netguard
 from vexora.integrations.connectors.base import CheckResult
 
 ANTHROPIC_DEFAULT_URL = "https://api.anthropic.com"
@@ -55,6 +56,15 @@ class ProviderError(Exception):
 
 class ProviderRefusal(ProviderError):
     pass
+
+
+async def guard_destination(url: str) -> None:
+    """Resolve the provider host right before connecting and refuse link-local / cloud
+    metadata addresses (also numeric spellings such as http://2852039166)."""
+    try:
+        await netguard.check_not_metadata(url)
+    except netguard.UnsafeDestination as exc:
+        raise ProviderError(f"unsafe destination: {exc}"[:400]) from exc
 
 
 class ModelProvider(Protocol):
@@ -122,6 +132,7 @@ class AnthropicProvider:
     ) -> None:
         self.model = model
         self.base_url = base_url
+        self._guard = http_client is None  # an injected client is a test double
         self._client = anthropic.AsyncAnthropic(
             api_key=api_key,
             base_url=base_url,
@@ -154,6 +165,8 @@ class AnthropicProvider:
             "messages": messages,
             "output_config": output_config,
         }
+        if self._guard:
+            await guard_destination(self.base_url)
         try:
             if self.model in FALLBACK_MODELS:
                 # On a safety decline the API re-runs the request on a fallback model.
@@ -202,6 +215,11 @@ class AnthropicProvider:
 
     async def test(self) -> list[CheckResult]:
         checks: list[CheckResult] = []
+        if self._guard:
+            try:
+                await guard_destination(self.base_url)
+            except ProviderError as exc:
+                return [CheckResult("reachable", "Provider reachable", False, str(exc))]
         try:
             info = await self._client.models.retrieve(self.model)
         except anthropic.AuthenticationError:
@@ -250,6 +268,7 @@ class _HttpProvider:
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.model = model
+        self._guard = transport is None  # an injected transport is a test double
         headers = {"User-Agent": "vexora-gateway/0.1", "Accept": "application/json"}
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
@@ -265,6 +284,8 @@ class _HttpProvider:
         await self._client.aclose()
 
     async def _req(self, method: str, path: str, **kw: Any) -> httpx.Response:
+        if self._guard:
+            await guard_destination(self.base_url)
         try:
             return await self._client.request(method, path, **kw)
         except httpx.TimeoutException as exc:

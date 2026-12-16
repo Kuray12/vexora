@@ -85,6 +85,15 @@ def _allowed_types(perms: frozenset[str]) -> list[str]:
     return [k for k, t in REPORT_TYPES.items() if t.requires <= perms]
 
 
+def _may_read(report_type: str, parameters: dict[str, object], perms: frozenset[str]) -> bool:
+    """Type-level gate plus, for SOC reports, every section that went into the PDF."""
+    if report_type not in _allowed_types(perms):
+        return False
+    if report_type == "soc_operations":
+        return soc_sections.reader_may_read(parameters, perms)
+    return True
+
+
 @router.get("/types", response_model=list[ReportTypeOut])
 async def report_types(
     db: DB, auth: AuthContext = Depends(require_permission("reports.read"))
@@ -137,15 +146,27 @@ async def list_reports(
     auth: AuthContext = Depends(require_permission("reports.read")),
     pg: PageParams = Depends(page_params),
 ) -> Page[ReportOut]:
-    stmt = select(Report).where(Report.report_type.in_(_allowed_types(auth.permissions)))
-    total = await audit.count(db, stmt)
-    rows = (
-        await db.scalars(
-            stmt.order_by(Report.created_at.desc()).offset(pg.offset).limit(pg.page_size)
+    # Section permissions live in the JSON parameters, so visibility is decided here
+    # rather than in SQL; only ids are paged before loading the rows.
+    candidates = (
+        await db.execute(
+            select(Report.id, Report.report_type, Report.parameters)
+            .where(Report.report_type.in_(_allowed_types(auth.permissions)))
+            .order_by(Report.created_at.desc(), Report.id)
         )
     ).all()
+    visible = [rid for rid, rt, params in candidates if _may_read(rt, params, auth.permissions)]
+    page_ids = visible[pg.offset : pg.offset + pg.page_size]
+    by_id = (
+        {r.id: r for r in (await db.scalars(select(Report).where(Report.id.in_(page_ids)))).all()}
+        if page_ids
+        else {}
+    )
     return Page(
-        items=[report_out(r) for r in rows], total=total, page=pg.page, page_size=pg.page_size
+        items=[report_out(by_id[i]) for i in page_ids if i in by_id],
+        total=len(visible),
+        page=pg.page,
+        page_size=pg.page_size,
     )
 
 
@@ -156,8 +177,9 @@ async def _load(
     if content:
         stmt = stmt.options(undefer(Report.content))
     r = await db.scalar(stmt)
-    # Reports of types the caller may not access are indistinguishable from missing ones.
-    if r is None or r.report_type not in _allowed_types(auth.permissions):
+    # Reports the caller may not read (type or included SOC sections) are
+    # indistinguishable from missing ones.
+    if r is None or not _may_read(r.report_type, r.parameters, auth.permissions):
         raise NotFound("Report not found.")
     return r
 

@@ -64,7 +64,6 @@ ScheduledOperationType = Literal[
     "vulnerability_correlation",
     "incident_reassessment",
     "posture_report",
-    "devsecops_review",
 ]
 
 

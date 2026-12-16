@@ -86,9 +86,12 @@ async def verify(db: AsyncSession) -> dict[str, Any]:
     }
 
 
-async def purge_before(db: AsyncSession, days: int, actor: Actor) -> dict[str, Any]:
+async def purge_before(
+    db: AsyncSession, days: int, actor: Actor, *, max_seq: int | None = None
+) -> dict[str, Any]:
     """Delete the oldest entries (a prefix of the chain) older than ``days``.
 
+    ``max_seq`` caps the prefix (retention archive: only entries already archived).
     The database refuses to delete anything younger than 90 days. The hash of the last
     removed entry is recorded in a new audit entry (``anchor``), from which verification
     continues.
@@ -103,6 +106,8 @@ async def purge_before(db: AsyncSession, days: int, actor: Actor) -> dict[str, A
     through = await db.scalar(
         text("SELECT max(seq) FROM audit_logs WHERE seq < :s"), {"s": newest_kept}
     )
+    if through is not None and max_seq is not None:
+        through = min(int(through), int(max_seq))  # never beyond what was archived
     if through is None:
         return {"deleted": 0}
     anchor = await db.scalar(text("SELECT row_hash FROM audit_logs WHERE seq = :s"), {"s": through})

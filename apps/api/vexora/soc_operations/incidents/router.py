@@ -5,19 +5,23 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
+from fastapi import APIRouter, Depends, Query, Request, status
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.datastructures import FormData, UploadFile
+from starlette.formparsers import MultiPartException, MultiPartParser
 
-from vexora.api.errors import NotFound, PermissionDenied
+from vexora.api.errors import AppError, NotFound, PermissionDenied, ValidationFailed
 from vexora.api.pagination import Page, PageParams, page_params
 from vexora.core.audit import service as audit
 from vexora.core.identity.deps import AuthContext, require_permission
 from vexora.core.identity.models import User
+from vexora.core.settings import service as settings_service
 from vexora.db.base import utcnow
 from vexora.db.session import get_db
+from vexora.soc_operations import sla
 from vexora.soc_operations.alerts.models import Alert
 from vexora.soc_operations.correlation import graph
 from vexora.soc_operations.correlation.models import AlertEntity, Entity
@@ -135,6 +139,7 @@ class IncidentOut(BaseModel):
     metrics: dict[str, int | None]
     open_tasks: int
     links: dict[str, int]
+    sla: dict[str, Any] | None = None
 
 
 async def _users(db: AsyncSession, ids: set[uuid.UUID | None]) -> dict[uuid.UUID, dict[str, Any]]:
@@ -173,6 +178,8 @@ async def _out(db: AsyncSession, rows: list[Incident]) -> list[IncidentOut]:
         ).all():
             links.setdefault(iid, {})[kind] = int(n)
     users = await _users(db, {r.assignee_id for r in rows} | {r.created_by_id for r in rows})
+    at_risk = (await settings_service.load(db)).sla.at_risk_percent
+    now = utcnow()
     return [
         IncidentOut(
             id=r.id,
@@ -200,6 +207,7 @@ async def _out(db: AsyncSession, rows: list[Incident]) -> list[IncidentOut]:
             metrics=service.metrics(r),
             open_tasks=int(tasks.get(r.id, 0)),
             links={"investigation": 0, "alert": 0, **links.get(r.id, {})},
+            sla=sla.incident_sla(r, now, at_risk),
         )
         for r in rows
     ]
@@ -225,8 +233,15 @@ async def list_incidents(
     q: Annotated[str | None, Query(max_length=100)] = None,
     mine: bool = False,
     investigation_id: uuid.UUID | None = None,
+    sla_state: Annotated[Literal["breached", "at_risk"] | None, Query(alias="sla")] = None,
 ) -> Page[IncidentOut]:
     stmt = select(Incident)
+    if sla_state:
+        at_risk = (await settings_service.load(db)).sla.at_risk_percent
+        stmt = stmt.where(
+            Incident.status != "closed",  # the open queue; closed-late ones are in the stats
+            sla.incident_state_filter(sla_state, utcnow(), at_risk),
+        )
     if status_:
         stmt = stmt.where(
             Incident.status.in_(
@@ -290,6 +305,29 @@ async def incident_stats(
         "by_status": {k: int(v) for k, v in by_status.items()},
         "open": int(sum(v for k, v in by_status.items() if k != "closed")),
         "open_by_priority": {p: int(open_by_prio.get(p, 0)) for p in ("P1", "P2", "P3", "P4")},
+        "sla": await _sla_stats(db),
+    }
+
+
+async def _sla_stats(db: AsyncSession) -> dict[str, Any]:
+    p = (await settings_service.load(db)).sla
+    now = utcnow()
+    open_ = Incident.status != "closed"
+    counts = {}
+    for state in ("breached", "at_risk"):
+        counts[state] = int(
+            await db.scalar(
+                select(func.count())
+                .select_from(Incident)
+                .where(open_, sla.incident_state_filter(state, now, p.at_risk_percent))
+            )
+            or 0
+        )
+    return {
+        "enabled": p.enabled,
+        "open_breached": counts["breached"],
+        "open_at_risk": counts["at_risk"],
+        "compliance": await sla.incident_compliance(db),
     }
 
 
@@ -315,12 +353,26 @@ async def create_incident(
 
 @router.get("/{iid}")
 async def get_incident(
-    iid: uuid.UUID, db: DB, _: AuthContext = Depends(require_permission("incidents.read"))
+    iid: uuid.UUID, db: DB, auth: AuthContext = Depends(require_permission("incidents.read"))
 ) -> dict[str, Any]:
-    return await _detail(db, await _get(db, iid))
+    return await _detail(db, await _get(db, iid), auth)
 
 
-async def _detail(db: AsyncSession, inc: Incident) -> dict[str, Any]:
+# Same read gate as the response router (ANY_RESPONSE): response-action records are only
+# returned to holders of one of these.
+RESPONSE_READ = frozenset({"response.request", "response.approve", "response.execute"})
+
+
+async def _detail(db: AsyncSession, inc: Incident, auth: AuthContext) -> dict[str, Any]:
+    """Incident detail for ``auth``.
+
+    Linked investigations need investigation.read, response actions a response.* permission
+    and the alert list alerts.read; without them those sections are empty and the matching
+    ``*_restricted`` flag is set, so the UI can say why instead of showing "none".
+    """
+    can_inv = "investigation.read" in auth.permissions
+    can_response = bool(RESPONSE_READ & auth.permissions)
+    can_alerts = "alerts.read" in auth.permissions  # alert titles/assets/status (H45)
     alert_ids = await service.alert_ids_of(db, inc.id)
     alerts = (
         (
@@ -340,7 +392,7 @@ async def _detail(db: AsyncSession, inc: Incident) -> dict[str, Any]:
     ).all()
     invs = (
         (await db.scalars(select(Investigation).where(Investigation.id.in_(inv_ids)))).all()
-        if inv_ids
+        if inv_ids and can_inv
         else []
     )
     direct = set(
@@ -397,7 +449,7 @@ async def _detail(db: AsyncSession, inc: Incident) -> dict[str, Any]:
     group_cols = (ResponseAction.capability, ResponseAction.target, ResponseAction.connector_name)
     actions: list[ResponseAction] = []
     action_groups: list[dict[str, Any]] = []
-    if alert_ids:
+    if alert_ids and can_response:
         in_incident = ResponseAction.alert_id.in_(alert_ids)
         rn = (
             func.row_number()
@@ -436,6 +488,9 @@ async def _detail(db: AsyncSession, inc: Incident) -> dict[str, Any]:
             g["by_status"][st] = n
     return {
         **(await _out(db, [inc]))[0].model_dump(),
+        "investigations_restricted": not can_inv,
+        "response_actions_restricted": not can_response,
+        "alerts_restricted": not can_alerts,
         "investigations": [
             {
                 "id": i.id,
@@ -458,7 +513,7 @@ async def _detail(db: AsyncSession, inc: Incident) -> dict[str, Any]:
                 "rule_id": a.rule_id,
                 "direct": a.id in direct,
             }
-            for a in alerts
+            for a in (alerts if can_alerts else [])
         ],
         "entities": [
             {"id": e.id, "type": e.type, "value": e.value, "alerts": int(n)} for e, n in ents
@@ -528,6 +583,14 @@ async def _detail(db: AsyncSession, inc: Incident) -> dict[str, Any]:
     }
 
 
+async def _check_assignee(db: AsyncSession, auth: AuthContext, user_id: uuid.UUID) -> None:
+    if "incidents.assign" not in auth.permissions:
+        raise PermissionDenied("Assigning incidents requires incidents.assign.")
+    u = await db.get(User, user_id)
+    if u is None or not u.is_active:
+        raise NotFound("Assignee not found or inactive.")
+
+
 @router.patch("/{iid}", response_model=IncidentOut)
 async def update_incident(
     iid: uuid.UUID,
@@ -543,9 +606,7 @@ async def update_incident(
         if "incidents.assign" not in auth.permissions:
             raise PermissionDenied("Assigning incidents requires incidents.assign.")
         if changes["assignee_id"]:
-            u = await db.get(User, changes["assignee_id"])
-            if u is None or not u.is_active:
-                raise NotFound("Assignee not found or inactive.")
+            await _check_assignee(db, auth, changes["assignee_id"])
     await service.update_fields(db, auth.actor, inc, changes)
     return (await _out(db, [inc]))[0]
 
@@ -590,6 +651,7 @@ async def add_links(
     db: DB,
     auth: AuthContext = Depends(require_permission("incidents.update")),
 ) -> dict[str, int]:
+    service.require_investigation_read(auth.actor, body.investigation_ids)
     return {
         "added": await service.link(
             db, auth.actor, await _get(db, iid), body.investigation_ids, body.alert_ids
@@ -618,9 +680,10 @@ async def add_task(
     db: DB,
     auth: AuthContext = Depends(require_permission("incidents.update")),
 ) -> dict[str, Any]:
-    t = await service.add_task(
-        db, auth.actor, await _get(db, iid), body.title, body.phase, body.assignee_id
-    )
+    inc = await _get(db, iid)
+    if body.assignee_id:  # same rule as assigning the incident itself (PATCH /incidents/{id})
+        await _check_assignee(db, auth, body.assignee_id)
+    t = await service.add_task(db, auth.actor, inc, body.title, body.phase, body.assignee_id)
     return {"id": t.id}
 
 
@@ -652,7 +715,7 @@ async def handover(
 ) -> Response:
     """Shift / team handover package built from recorded data only."""
     inc = await _get(db, iid)
-    d = await _detail(db, inc)
+    d = await _detail(db, inc, auth)
     await audit.record_now(
         category="incidents",
         action="incident.handover_export",
@@ -705,7 +768,11 @@ async def handover(
         f"- {i['ref']} {i['title']}: {i['status']}"
         + (f", verdict {i['verdict']}: {i['conclusion']}" if i["verdict"] else "")
         for i in d["investigations"]
-    ] or ["_None linked._"]
+    ] or [
+        "_Restricted: requires investigation.read._"
+        if d["investigations_restricted"]
+        else "_None linked._"
+    ]
     lines += [
         "",
         f"## Alerts ({len(d['alerts'])})",
@@ -749,25 +816,100 @@ async def handover(
 # --------------------------------------------------------------------------- evidence
 
 SAFE_NAME = __import__("re").compile(r"[^A-Za-z0-9._ ()-]+")
+# Whole multipart body: the 50 MB object cap plus room for the boundary, part headers and the
+# description field. Kept below the gateway's 55 MB location limit.
+EVIDENCE_BODY_MAX = 50 * 1024 * 1024 + 1024 * 1024
+DESCRIPTION_MAX = 2000
+
+
+def _too_large(limit: int) -> AppError:
+    return AppError(
+        f"Upload larger than {limit // (1024 * 1024)} MB.",
+        code="payload_too_large",
+        status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+    )
+
+
+def body_cap(limit: int) -> Any:
+    """Dependency that rejects a declared Content-Length over ``limit`` without reading the body.
+
+    Declare it before the auth dependency so oversized uploads are refused cheaply.
+    """
+
+    async def _dep(request: Request) -> None:
+        declared = request.headers.get("content-length", "")
+        if declared.isdigit() and int(declared) > limit:
+            raise _too_large(limit)
+
+    return Depends(_dep)
+
+
+async def read_multipart(request: Request, limit: int, *, max_fields: int) -> FormData:
+    """Parse a multipart body (at most one file) under a hard byte cap.
+
+    Called inside the handler, i.e. only after authentication and authorization, so an
+    unauthenticated request never makes the API read or spool its body. A body that grows past
+    ``limit`` (e.g. chunked with no Content-Length) is cut off with 413.
+    """
+    ctype = request.headers.get("content-type", "")
+    if not ctype.lower().startswith("multipart/form-data"):
+        raise ValidationFailed("Expected a multipart/form-data upload with a 'file' field.")
+
+    async def bounded() -> Any:
+        seen = 0
+        async for chunk in request.stream():
+            seen += len(chunk)
+            if seen > limit:
+                raise _too_large(limit)
+            yield chunk
+
+    parser = MultiPartParser(
+        request.headers, bounded(), max_files=1, max_fields=max_fields, max_part_size=64 * 1024
+    )
+    try:
+        return await parser.parse()
+    except MultiPartException as exc:
+        raise ValidationFailed(exc.message) from exc
 
 
 @router.post("/{iid}/evidence", status_code=status.HTTP_201_CREATED)
 async def add_evidence(
     iid: uuid.UUID,
+    request: Request,
     db: DB,
-    file: Annotated[UploadFile, File()],
-    description: Annotated[str | None, Form(max_length=2000)] = None,
+    _cap: None = body_cap(EVIDENCE_BODY_MAX),
     auth: AuthContext = Depends(require_permission("incidents.update")),
 ) -> dict[str, Any]:
-    """Attach an evidence file. It is stored immutably with its SHA-256."""
+    """Attach an evidence file. It is stored immutably with its SHA-256.
+
+    Multipart fields: ``file`` (required) and ``description`` (optional, <= 2000 chars). The body
+    is parsed here, after the permission check, never by FastAPI before it.
+    """
+    inc = await _get(db, iid)
+    service._open(inc)  # like notes, tasks and links: a closed incident must be reopened first
+    form = await read_multipart(request, EVIDENCE_BODY_MAX, max_fields=1)
+    try:
+        return await _store_evidence(db, auth, inc, form)
+    finally:
+        await form.close()
+
+
+async def _store_evidence(
+    db: AsyncSession, auth: AuthContext, inc: Incident, form: FormData
+) -> dict[str, Any]:
     from vexora.integrations.storage import service as storage
     from vexora.soc_operations.incidents.models import IncidentEvidence
 
-    inc = await _get(db, iid)
+    file = form.get("file")
+    if not isinstance(file, UploadFile):
+        raise ValidationFailed("A 'file' field is required.")
+    description = form.get("description")
+    if description is not None and not isinstance(description, str):
+        raise ValidationFailed("'description' must be a text field.")
+    if description and len(description) > DESCRIPTION_MAX:
+        raise ValidationFailed(f"'description' is longer than {DESCRIPTION_MAX} characters.")
     data = await file.read(storage.MAX_BYTES + 1)
     if not data:
-        from vexora.api.errors import ValidationFailed
-
         raise ValidationFailed("The file is empty.")
     obj = await storage.put(
         db,

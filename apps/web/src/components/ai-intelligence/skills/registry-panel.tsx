@@ -48,7 +48,7 @@ export function RegistryPackages({ manage }: { manage: boolean }) {
                   : <Badge variant="warning" className="text-[10px]"><ShieldAlert className="size-3" /> untrusted publisher</Badge>}
                 {p.state === "update" && <Badge variant="warning" className="text-[10px]">update {p.installed_version} → {p.version}</Badge>}
                 {p.state === "installed" && <Badge variant="info" className="text-[10px]">installed</Badge>}
-                {p.state === "conflict" && <Badge variant="critical" className="text-[10px]">key in use</Badge>}
+                {p.state === "conflict" && <Badge variant="critical" className="text-[10px]">{p.installed_signer_key_id && p.installed_signer_key_id !== p.publisher_key_id ? "other publisher installed" : "key in use"}</Badge>}
                 <span>v{p.version}</span>
               </p>
               {p.description && <p className="mt-1.5 line-clamp-3 flex-1 text-xs text-muted-foreground">{p.description}</p>}

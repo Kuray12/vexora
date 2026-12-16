@@ -93,7 +93,7 @@ function RestrictedFlow({ me }: { me: Me }) {
         {step === "password_change_required" ? (
           <PasswordChangeForm onDone={refresh} submitLabel="Set password and continue" />
         ) : (
-          <MfaEnrollment onDone={refresh} />
+          <MfaEnrollment onDone={refresh} requirePassword={me.user.auth_source === "local"} />
         )}
         <Button variant="ghost" size="sm" onClick={signOut} className="self-center text-muted-foreground">
           <LogOut className="size-3.5" /> Sign out

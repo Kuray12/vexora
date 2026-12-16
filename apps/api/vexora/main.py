@@ -17,6 +17,7 @@ from vexora.ai_intelligence.llm.router import router as ai_router
 from vexora.ai_intelligence.orchestration.router import router as orchestration_router
 from vexora.ai_intelligence.skills.router import router as skills_router
 from vexora.ai_intelligence.telegram.router import router as telegram_router
+from vexora.api.body_limit import BodyLimitMiddleware
 from vexora.api.errors import install_error_handlers
 from vexora.api.logging import configure_logging
 from vexora.api.middleware import install_middleware
@@ -36,6 +37,7 @@ from vexora.integrations.notify.router import router as notify_router
 from vexora.reporting.dashboard.router import router as dashboard_router
 from vexora.reporting.reports.router import router as reports_router
 from vexora.soc_operations.alerts.router import router as alerts_router
+from vexora.soc_operations.assets.router import router as assets_router
 from vexora.soc_operations.correlation.router import router as correlation_router
 from vexora.soc_operations.incidents.router import router as incidents_router
 from vexora.soc_operations.investigations.router import router as investigations_router
@@ -71,6 +73,12 @@ def create_app() -> FastAPI:
         limiter, redis = _build_rate_limiter()
         app.state.rate_limiter = limiter
         log.info("startup", extra={"environment": cfg.environment, "version": cfg.version})
+        if cfg.environment == "development":
+            log.warning(
+                "VEXORA_ENVIRONMENT=development: the production configuration guards (secret "
+                "strength, secure cookies, Redis, API docs) are OFF; never use it for a "
+                "shared or internet-facing installation"
+            )
         yield
         if redis is not None:
             await redis.aclose()
@@ -84,6 +92,10 @@ def create_app() -> FastAPI:
         redoc_url=None,
         openapi_url="/api/openapi.json" if cfg.enable_docs else None,
     )
+    # Added first = innermost user middleware: no other middleware buffers bodies, and a
+    # body cut off while a handler reads it surfaces as a 413 through the app's handlers
+    # (raised outside BaseHTTPMiddleware's task group, which would wrap it).
+    app.add_middleware(BodyLimitMiddleware, default=cfg.max_request_body_bytes)
     install_middleware(app)
     install_error_handlers(app)
     if cfg.cors_origins:
@@ -126,6 +138,7 @@ def create_app() -> FastAPI:
         knowledge_router,
         news_router,
         brand_router,
+        assets_router,
         telegram_router,
         notify_router,
         copilot_router,

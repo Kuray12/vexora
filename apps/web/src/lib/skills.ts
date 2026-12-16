@@ -45,7 +45,10 @@ export interface SkillRun {
   skill_key: string
   skill_name: string
   version: string
-  inputs: Record<string, unknown>
+  /** null when the run's data is hidden from this reader (see `redacted`). */
+  inputs: Record<string, unknown> | null
+  /** true when the reader is not the owner and lacks a permission of a tool the run used. */
+  redacted?: boolean
   status: "succeeded" | "failed" | "partial"
   error: string | null
   duration_ms: number | null
@@ -105,6 +108,8 @@ export interface RegistryPackage {
   trusted: boolean
   trusted_publisher: string | null
   installed_version: string | null
+  /** key that signed the installed version; updates must come from the same key */
+  installed_signer_key_id?: string | null
   state: "available" | "update" | "installed" | "conflict"
   can_install: boolean
   reason: string | null

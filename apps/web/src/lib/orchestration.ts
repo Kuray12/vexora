@@ -20,6 +20,8 @@ export interface RunSummary {
   agents: string[]
   created_at: string
   finished_at: string | null
+  /** true when the caller lacks the trigger's source-data permission (e.g. alerts.read) */
+  trigger_redacted?: boolean
 }
 
 export interface RunStep {
@@ -37,6 +39,8 @@ export interface RunStep {
   max_attempts: number
   timeout_seconds: number
   output: Record<string, unknown> | null
+  /** true when the output exists but needs a permission the caller lacks */
+  output_redacted?: boolean
   started_at: string | null
   finished_at: string | null
 }
@@ -176,7 +180,6 @@ export const OPERATIONS: { value: string; label: string }[] = [
   { value: "vulnerability_correlation", label: "Vulnerability correlation" },
   { value: "incident_reassessment", label: "Open incident reassessment" },
   { value: "posture_report", label: "SOC operations report" },
-  { value: "devsecops_review", label: "CI/CD security review" },
 ]
 
 export function humanize(s: string): string {

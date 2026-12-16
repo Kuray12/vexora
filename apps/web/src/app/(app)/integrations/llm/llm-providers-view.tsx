@@ -426,6 +426,9 @@ function SettingsDialog({ p, kind, onClose, onSaved }: { p: AIProvider; kind?: P
   const [mask, setMask] = useState(p.pseudonymize)
   const [errors, setErrors] = useState<string[] | null>(null)
   const set = (k: string, v: string) => setValues((s) => ({ ...s, [k]: v }))
+  // The server refuses to send a stored key to a new URL: it must be re-entered with the change.
+  const urlChanged = values.base_url.trim().replace(/\/+$/, "") !== p.base_url
+  const needsKey = p.api_key_configured && urlChanged && !values.api_key.trim()
   const save = useMutation({
     mutationFn: () => api<AIProvider>(`/ai/providers/${p.id}`, {
       method: "PATCH",
@@ -450,11 +453,20 @@ function SettingsDialog({ p, kind, onClose, onSaved }: { p: AIProvider; kind?: P
           <DialogTitle>{p.name} settings</DialogTitle>
           <DialogDescription>Changing the URL, model or API key requires a new connection test.</DialogDescription>
         </DialogHeader>
-        <form id="ai-settings" onSubmit={(e) => { e.preventDefault(); setErrors(null); save.mutate() }} className="flex flex-col gap-3">
+        <form
+          id="ai-settings"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (needsKey) { setErrors(["Re-enter the API key: the stored key is never sent to a new URL."]); return }
+            setErrors(null)
+            save.mutate()
+          }}
+          className="flex flex-col gap-3"
+        >
           <Field id="st-name" label="Name"><Input id="st-name" required minLength={3} value={values.name} onChange={(e) => set("name", e.target.value)} /></Field>
           <Field id="st-model" label="Model"><Input id="st-model" required className="font-mono" value={values.model} onChange={(e) => set("model", e.target.value)} /></Field>
           <Field id="st-url" label="URL"><Input id="st-url" required className="font-mono" value={values.base_url} onChange={(e) => set("base_url", e.target.value)} /></Field>
-          <Field id="st-key" label="Replace API key (optional)" hint={p.api_key_configured ? `A key is stored (updated ${formatDateTime(p.api_key_updated_at)}). Leave empty to keep it.` : "No key stored."}>
+          <Field id="st-key" label="Replace API key (optional)" hint={!p.api_key_configured ? "No key stored." : needsKey ? "The URL changed: re-enter the API key to save." : `A key is stored (updated ${formatDateTime(p.api_key_updated_at)}). Leave empty to keep it; changing the URL requires re-entering it.`}>
             <Input id="st-key" type="password" autoComplete="new-password" value={values.api_key} onChange={(e) => set("api_key", e.target.value)} />
           </Field>
           <MaskSwitch checked={mask} onChange={setMask} local={kind?.kind === "ollama"} />

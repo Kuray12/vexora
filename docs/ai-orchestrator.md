@@ -62,7 +62,7 @@ recorded). Otherwise it is **queued**.
 | `vulnerability_intelligence` | Threat Intel → Vulnerability Analyst |
 | `threat_intelligence` | Threat Intel → Threat Hunter [new_ioc] |
 | `detection_quality` | Detection Engineer |
-| `authorized_assessment` | Penetration Tester **only** with a valid, unexpired authorised scope; otherwise run `rejected` |
+| `authorized_assessment` | none: always `rejected` (penetration testing and other offensive assessments are out of VEXORA's scope) |
 | `scheduled:<op>` | one agent per operation (hunt, detection health, intel refresh, …) |
 | `generic_alert` | Triage → Investigation [needs_investigation] |
 
@@ -72,15 +72,21 @@ display-only, so instructions embedded in telemetry cannot change routing
 
 ## 5. Agents
 
-12 agents are defined in `agents.py` (identifier, version, responsibilities,
+10 agents are defined in `agents.py` (identifier, version, responsibilities,
 task types, skills, tool allowlist, required dependencies, autonomy tier,
 timeout, attempts, output contract). Admins tune `enabled`, `timeout_seconds`
 and `max_attempts` (audited).
 
 | Agent | Can execute today? |
 |---|---|
-| Triage Analyst | **Yes**: deterministic rule-based pre-assessment (`ai_used: false`, evidence labelled `not_verified`) |
-| All other 11 | **No**: BLOCKED with the exact missing dependency (telemetry, model gateway, TI source, sandbox, …) |
+| Triage Analyst | **Yes**: rule-based pre-assessment, plus AI triage when a model provider is configured |
+| Investigation Analyst | **Yes**, with a SIEM connector and a model provider |
+| Threat Intel Analyst | **Yes**, with a threat-intelligence source |
+| Vulnerability Analyst | **Yes**, with a vulnerability source (SIEM vulnerability detector or NVD / CISA KEV) |
+| Incident Responder, Threat Hunter, Malware Analyst, Detection Engineer, Forensic Analyst, Reporting Analyst | **No**: BLOCKED (`agent_implementation`, and the malware sandbox for the Malware Analyst) |
+
+Penetration testing and CI/CD review are not part of VEXORA: there is no agent for
+them, and assessment requests are always rejected.
 
 ## 6. API (`/api/v1`, all audited where state changes)
 

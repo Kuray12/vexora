@@ -1,3 +1,5 @@
+import type { Sla } from "@/lib/sla"
+
 export type InvestigationStatus = "open" | "in_progress" | "concluded" | "closed"
 export type Verdict = "true_positive" | "false_positive" | "benign" | "inconclusive"
 
@@ -23,6 +25,7 @@ export interface Investigation {
   updated_at: string
   concluded_at: string | null
   closed_at: string | null
+  sla?: Sla | null
 }
 
 export interface InvestigationEntry {
@@ -52,7 +55,15 @@ export interface InvestigationDetail extends Investigation {
   entities: { type: string; value: string; alerts: number }[]
   entries: InvestigationEntry[]
   ai_jobs: AIJob[]
+  assets?: AssetRef[]
+  asset_names?: Record<string, string>
+  /** true when the caller lacks alerts.read: the alert list is withheld */
+  alerts_restricted?: boolean
+  /** true when the caller lacks assets.read: asset owner, environment and criticality are withheld */
+  assets_restricted?: boolean
 }
+
+export interface AssetRef { id: string; hostname: string; criticality: string | null; environment: string | null; owner: string | null }
 
 export const STATUS_LABEL: Record<InvestigationStatus, string> = {
   open: "Open", in_progress: "In progress", concluded: "Concluded", closed: "Closed",

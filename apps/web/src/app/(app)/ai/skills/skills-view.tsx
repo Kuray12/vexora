@@ -24,6 +24,7 @@ import { formatRelative } from "@/lib/format"
 import { toastError, useDebounced } from "@/lib/hooks"
 import { SOURCE_LABEL, type InstalledSkill, type SkillReview, type SkillRun } from "@/lib/skills"
 import type { Page } from "@/lib/types"
+import { safeHref } from "@/lib/safe-href"
 
 const TEMPLATE = {
   schema_version: 1,
@@ -100,7 +101,7 @@ export function SkillsView() {
                         : <span className="text-subtle">not possible ({s.orchestrator.reason})</span>}
                     </p>
                   )}
-                  {s.provenance?.license && <p className="text-[11px] text-subtle">Licence: {s.provenance.license}{s.provenance.source_url && <> · <a className="text-primary hover:underline" href={s.provenance.source_url} target="_blank" rel="noreferrer noopener">source</a></>}</p>}
+                  {s.provenance?.license && <p className="text-[11px] text-subtle">Licence: {s.provenance.license}{s.provenance.source_url && <> · <a className="text-primary hover:underline" href={safeHref(s.provenance.source_url)} target="_blank" rel="noreferrer noopener">source</a></>}</p>}
                 </div>
                 <div className="flex gap-1">
                   {can("skills.execute") && <Button size="sm" variant="outline" disabled={!s.enabled} onClick={() => setRunning(s)}>Run</Button>}
@@ -118,7 +119,7 @@ export function SkillsView() {
               <TableBody>
                 {runs.data?.items.map((r) => (
                   <TableRow key={r.id} className="cursor-pointer" onClick={() => setViewRun(r.id)}>
-                    <TableCell className="text-xs"><span className="font-medium">{r.skill_name}</span>{r.triggered_by === "orchestrator" && <Badge variant="ai" className="ml-1 text-[10px]">agent</Badge>}<span className="block truncate font-mono text-[11px] text-subtle">{Object.values(r.inputs).join(", ")}</span></TableCell>
+                    <TableCell className="text-xs"><span className="font-medium">{r.skill_name}</span>{r.triggered_by === "orchestrator" && <Badge variant="ai" className="ml-1 text-[10px]">agent</Badge>}<span className="block truncate font-mono text-[11px] text-subtle">{r.inputs ? Object.values(r.inputs).join(", ") : "inputs hidden"}</span></TableCell>
                     <TableCell><Badge variant={r.status === "succeeded" ? "success" : r.status === "partial" ? "warning" : "critical"}>{r.status}</Badge></TableCell>
                     <TableCell className="text-xs whitespace-nowrap">{formatRelative(r.started_at)}</TableCell>
                   </TableRow>
@@ -139,7 +140,8 @@ export function SkillsView() {
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
           <DialogHeader><DialogTitle>Skill run</DialogTitle></DialogHeader>
           {run.data ? <>
-            <p className="text-xs text-subtle">Inputs: <span className="font-mono">{JSON.stringify(run.data.inputs)}</span>{run.data.origin_alert_id && <> · <Link className="text-primary hover:underline" href={`/alerts/${run.data.origin_alert_id}`}>alert</Link></>}</p>
+            {run.data.redacted && <p className="text-xs text-muted-foreground">Inputs, step outputs and results are hidden: you did not start this run and lack a permission one of its tools used.</p>}
+            <p className="text-xs text-subtle">Inputs: <span className="font-mono">{run.data.inputs ? JSON.stringify(run.data.inputs) : "hidden"}</span>{run.data.origin_alert_id && <> · <Link className="text-primary hover:underline" href={`/alerts/${run.data.origin_alert_id}`}>alert</Link></>}</p>
             <RunResult run={run.data} />
           </> : <LoadingState />}
         </DialogContent>

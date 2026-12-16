@@ -22,6 +22,7 @@ import { useDebounced } from "@/lib/hooks"
 import { PRIORITY_VARIANT, type CveRow, type VulnStats } from "@/lib/intel"
 import type { Page } from "@/lib/types"
 import { cn } from "@/lib/utils"
+import { safeHref } from "@/lib/safe-href"
 
 const PAGE_SIZE = 50
 const PRIORITIES = ["urgent", "high", "medium", "low"] as const
@@ -204,7 +205,7 @@ function CvePanel({ row, cve, findings, loading, onClose }: { row?: CveRow; cve:
             )}
             {row.nvd?.references.length ? (
               <ul className="mt-1 space-y-0.5">{row.nvd.references.slice(0, 5).map((u) => (
-                <li key={u} className="truncate"><a className="text-primary hover:underline" href={u} target="_blank" rel="noreferrer noopener">{u}</a></li>
+                <li key={u} className="truncate"><a className="text-primary hover:underline" href={safeHref(u)} target="_blank" rel="noreferrer noopener">{u}</a></li>
               ))}</ul>
             ) : null}
           </div>

@@ -12,15 +12,16 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from vexora.api.context import request_context
-from vexora.api.errors import Conflict, NotFound, ValidationFailed
+from vexora.api.context import Actor, request_context
+from vexora.api.errors import Conflict, NotFound, PermissionDenied, ValidationFailed
 from vexora.config import get_settings
 from vexora.core.audit import service as audit
 from vexora.core.identity import oidc, sso
 from vexora.core.identity.deps import AuthContext, require_permission
 from vexora.core.identity.models import IdentityProvider, UserIdentity
-from vexora.core.rbac.models import Role
-from vexora.core.rbac.registry import SUPER_ADMIN
+from vexora.core.rbac import service as rbac
+from vexora.core.rbac.models import Role, RolePermission
+from vexora.core.rbac.registry import PRIVILEGED_PERMISSION_CODES, SUPER_ADMIN
 from vexora.core.security import crypto
 from vexora.db.base import utcnow
 from vexora.db.session import get_db
@@ -28,6 +29,9 @@ from vexora.db.session import get_db
 sso_router = APIRouter(prefix="/auth/sso", tags=["auth"])
 idp_router = APIRouter(prefix="/identity-providers", tags=["identity-providers"])
 DB = Annotated[AsyncSession, Depends(get_db)]
+# A provider decides who signs in as whom and which roles they get, so configuring one needs
+# every privileged permission (in practice: Super Admin), not just settings.manage.
+IDP_ADMIN = require_permission("settings.manage", *sorted(PRIVILEGED_PERMISSION_CODES))
 
 
 def _base(request: Request) -> str:
@@ -112,7 +116,22 @@ class ProviderIn(BaseModel):
     auto_create: bool | None = None
     link_existing: bool | None = None
     trust_idp_mfa: bool | None = None
+    # Accept e-mail addresses without an email_verified claim (Microsoft Entra ID never sends
+    # one). Never used to match accounts with privileged permissions.
+    trust_email: bool | None = None
+    # Extra exact acr values that mean MFA at this provider (amr is always honoured).
+    mfa_acr_values: list[str] | None = Field(default=None, max_length=20)
     allowed_domains: list[str] | None = Field(default=None, max_length=50)
+
+    @field_validator("mfa_acr_values")
+    @classmethod
+    def _acr(cls, v: list[str] | None) -> list[str] | None:
+        if v is None:
+            return v
+        out = sorted({x.strip() for x in v if x.strip()})
+        if any(len(x) > 200 for x in out):
+            raise ValueError("acr values are at most 200 characters")
+        return out
 
     @field_validator("key")
     @classmethod
@@ -155,10 +174,12 @@ class EnabledIn(BaseModel):
 
 
 async def _validate_mapping(
-    db: AsyncSession, mapping: dict[str, list[str]]
+    db: AsyncSession, actor: Actor, mapping: dict[str, list[str]]
 ) -> dict[str, list[str]]:
     if len(mapping) > 200:
         raise ValidationFailed("At most 200 group mappings.")
+    if any(g.strip().startswith(sso.RESERVED_PREFIX) for g in mapping):
+        raise ValidationFailed(f"Group names cannot start with '{sso.RESERVED_PREFIX}'.")
     keys = {k for ks in mapping.values() for k in ks}
     if SUPER_ADMIN in keys:
         raise ValidationFailed(
@@ -168,6 +189,25 @@ async def _validate_mapping(
     unknown = sorted(keys - known)
     if unknown:
         raise ValidationFailed(f"Unknown role: {unknown[0]}")
+    if keys:
+        # Grant ceiling: a mapping hands out these roles' permissions at every sign-in.
+        rows = (
+            await db.execute(
+                select(Role.key, RolePermission.permission_code)
+                .join(Role, Role.id == RolePermission.role_id)
+                .where(Role.key.in_(keys))
+            )
+        ).all()
+        rbac.ensure_can_grant(actor, [code for _, code in rows])
+        per_role: dict[str, set[str]] = {}
+        for key, code in rows:
+            per_role.setdefault(key, set()).add(code)
+        equivalent = sorted(k for k, c in per_role.items() if sso.super_admin_equivalent(c))
+        if equivalent:
+            raise ValidationFailed(
+                f"Role {equivalent[0]} holds every privileged permission (as Super Admin does) "
+                "and cannot be granted from an identity provider; assign it in VEXORA."
+            )
     out: dict[str, list[str]] = {}
     for group, roles in mapping.items():
         g = group.strip()
@@ -193,11 +233,13 @@ async def _out(db: AsyncSession, p: IdentityProvider, base: str) -> dict[str, An
         "scopes": p.scopes,
         "enabled": p.enabled,
         "group_claim": p.group_claim,
-        "role_mapping": p.role_mapping,
+        "role_mapping": sso.group_mapping(p),
         "sync_roles": p.sync_roles,
         "auto_create": p.auto_create,
         "link_existing": p.link_existing,
         "trust_idp_mfa": p.trust_idp_mfa,
+        "trust_email": sso.trusts_email(p),
+        "mfa_acr_values": sso.mfa_acr_values(p),
         "allowed_domains": p.allowed_domains,
         "last_test_at": p.last_test_at,
         "last_error": p.last_error,
@@ -213,11 +255,14 @@ async def _get(db: AsyncSession, pid: uuid.UUID) -> IdentityProvider:
     return p
 
 
+_OPTION_FIELDS = ("trust_email", "mfa_acr_values")
+
+
 def _changes(p: IdentityProvider, body: ProviderIn) -> dict[str, Any]:
     return {
         k: v
         for k, v in body.model_dump(exclude_unset=True).items()
-        if k not in ("client_secret", "key") and getattr(p, k) != v
+        if k not in ("client_secret", "key", *_OPTION_FIELDS) and getattr(p, k) != v
     }
 
 
@@ -236,7 +281,7 @@ async def create_provider(
     body: ProviderIn,
     request: Request,
     db: DB,
-    auth: AuthContext = Depends(require_permission("settings.manage")),
+    auth: AuthContext = Depends(IDP_ADMIN),
 ) -> dict[str, Any]:
     missing = [f for f in ("key", "display_name", "issuer", "client_id") if not getattr(body, f)]
     if missing:
@@ -260,7 +305,11 @@ async def create_provider(
         scopes=body.scopes or "openid email profile",
         enabled=False,
         group_claim=body.group_claim if body.group_claim is not None else "groups",
-        role_mapping=await _validate_mapping(db, body.role_mapping or {}),
+        role_mapping=sso.store_mapping(
+            await _validate_mapping(db, auth.actor, body.role_mapping or {}),
+            trust_email=bool(body.trust_email),
+            mfa_acr=body.mfa_acr_values or [],
+        ),
         sync_roles=True if body.sync_roles is None else body.sync_roles,
         auto_create=bool(body.auto_create),
         link_existing=bool(body.link_existing),
@@ -275,7 +324,12 @@ async def create_provider(
         actor=auth.actor,
         resource_type="identity_provider",
         resource_id=p.id,
-        details={"key": p.key, "issuer": p.issuer, "client_id": p.client_id},
+        details={
+            "key": p.key,
+            "issuer": p.issuer,
+            "client_id": p.client_id,
+            "trust_email": bool(body.trust_email),
+        },
     )
     await db.commit()
     return await _out(db, p, _base(request))
@@ -287,7 +341,7 @@ async def update_provider(
     body: ProviderIn,
     request: Request,
     db: DB,
-    auth: AuthContext = Depends(require_permission("settings.manage")),
+    auth: AuthContext = Depends(IDP_ADMIN),
 ) -> dict[str, Any]:
     p = await _get(db, pid)
     if body.key is not None and body.key != p.key:
@@ -298,8 +352,26 @@ async def update_provider(
         except oidc.OidcError as exc:
             raise ValidationFailed(str(exc)) from exc
     if body.role_mapping is not None:
-        body.role_mapping = await _validate_mapping(db, body.role_mapping)
+        body.role_mapping = await _validate_mapping(db, auth.actor, body.role_mapping)
+    options = {
+        "trust_email": (sso.trusts_email(p), body.trust_email),
+        "mfa_acr_values": (sso.mfa_acr_values(p), body.mfa_acr_values),
+    }
+    if body.role_mapping is not None or any(new is not None for _, new in options.values()):
+        trust_email = options["trust_email"][1]
+        mfa_acr = options["mfa_acr_values"][1]
+        body.role_mapping = sso.store_mapping(
+            body.role_mapping if body.role_mapping is not None else sso.group_mapping(p),
+            trust_email=sso.trusts_email(p) if trust_email is None else trust_email,
+            mfa_acr=sso.mfa_acr_values(p) if mfa_acr is None else mfa_acr,
+        )
+    groups_changed = body.role_mapping is not None and {
+        k: v for k, v in body.role_mapping.items() if not k.startswith(sso.RESERVED_PREFIX)
+    } != sso.group_mapping(p)
     changes = _changes(p, body)
+    option_changes = sorted(
+        k for k, (old, new) in options.items() if new is not None and new != old
+    )
     for k, v in changes.items():
         setattr(p, k, v.strip() if isinstance(v, str) else v)
     secret_changed = body.client_secret is not None
@@ -319,7 +391,9 @@ async def update_provider(
             resource_id=p.id,
             details={
                 "key": p.key,
-                "changed": sorted(changes),
+                "changed": sorted(
+                    {*changes, *option_changes} - (set() if groups_changed else {"role_mapping"})
+                ),
                 "client_secret_changed": secret_changed,
             },
         )
@@ -343,7 +417,7 @@ async def test_provider(
     pid: uuid.UUID,
     request: Request,
     db: DB,
-    _: AuthContext = Depends(require_permission("settings.manage")),
+    _: AuthContext = Depends(IDP_ADMIN),
 ) -> dict[str, Any]:
     """Fetch the discovery document and key set. A sign-in itself is tested from the login page."""
     p = await _get(db, pid)
@@ -367,6 +441,13 @@ async def set_provider_enabled(
 ) -> dict[str, Any]:
     p = await _get(db, pid)
     if body.enabled:
+        # Disabling stays available to settings.manage as a kill switch; enabling does not.
+        missing = sorted(PRIVILEGED_PERMISSION_CODES - auth.permissions)
+        if missing:
+            raise PermissionDenied(
+                "Enabling an identity provider requires every privileged permission.",
+                details={"missing": missing},
+            )
         err = await _test(p)
         p.last_test_at, p.last_error = utcnow(), err
         if err:
@@ -387,9 +468,7 @@ async def set_provider_enabled(
 
 
 @idp_router.delete("/{pid}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_provider(
-    pid: uuid.UUID, db: DB, auth: AuthContext = Depends(require_permission("settings.manage"))
-) -> None:
+async def delete_provider(pid: uuid.UUID, db: DB, auth: AuthContext = Depends(IDP_ADMIN)) -> None:
     p = await _get(db, pid)
     if p.enabled:
         raise Conflict("Disable the provider before deleting it.")

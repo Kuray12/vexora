@@ -197,10 +197,19 @@ async def listing(db: AsyncSession) -> dict[str, Any]:
     for e in index.packages:
         pub = trusted.get(e.publisher_key_id)
         s = installed.get(e.key)
+        reason = (
+            None
+            if pub is not None
+            else "publisher key is not trusted (Skill Marketplace -> Trusted publishers)"
+        )
         if s is None:
             state = "available"
         elif s.source != "signed":
             state = "conflict"  # a VEXORA, custom or imported skill uses this key
+        elif s.signer_key_id != e.publisher_key_id:
+            # updates are bound to the key that signed the installed version
+            state = "conflict"
+            reason = "installed from another publisher's key; uninstall it first to switch"
         elif _vkey(e.version) > _vkey(s.version):
             state = "update"
         else:
@@ -213,9 +222,8 @@ async def listing(db: AsyncSession) -> dict[str, Any]:
                 "installed_version": s.version if s else None,
                 "state": state,
                 "can_install": pub is not None and state in ("available", "update"),
-                "reason": None
-                if pub is not None
-                else "publisher key is not trusted (Skill Marketplace -> Trusted publishers)",
+                "installed_signer_key_id": s.signer_key_id if s else None,
+                "reason": reason,
             }
         )
     return {"configured": True, "url": cfg["url"], "name": index.name, "packages": out}

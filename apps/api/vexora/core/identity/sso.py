@@ -7,14 +7,25 @@ token and maps the identity to a VEXORA user.
 User mapping, in this order:
 1. an existing link (provider + ``sub``);
 2. a user with the same e-mail whose account is already an SSO account (pre-provisioned), or,
-   only when the provider allows ``link_existing`` and the e-mail is not marked unverified, a
-   local account (which then becomes an SSO account and loses its password);
+   only when the provider allows ``link_existing``, a local account without privileged
+   permissions (which then becomes an SSO account and loses its password);
 3. a new account when ``auto_create`` is on.
-A local account is never taken over silently.
+Steps 2 and 3 need ``email_verified: true`` from the provider, and an account already linked
+to another provider is never linked again by e-mail. A provider that never sends
+``email_verified`` (Microsoft Entra ID) can be marked *trust e-mail* by an administrator: then an
+absent claim counts as verified (an explicit ``false`` never does), but accounts with privileged
+permissions are never matched by e-mail through it.
+A local account is never taken over silently; converting one signs out its sessions.
 
 Roles: with ``sync_roles`` the roles named in the provider's group mapping are granted or removed
 on every sign-in to match the user's groups; roles the mapping never names are left alone.
-``super_admin`` can never be mapped. A user who would end up with no role is refused.
+``super_admin`` can never be mapped, nor any role that holds every privileged permission (checked
+again at sign-in, in case the role was widened later). A user who would end up with no role is
+refused.
+
+Provider options without a column of their own live in ``role_mapping`` under reserved keys
+starting with ``$`` (group names cannot start with ``$``): ``$options`` (flags, e.g.
+``trust_email``) and ``$mfa_acr`` (extra ``acr`` values that mean MFA).
 
 MFA: an account with VEXORA MFA enrolled is asked for its code after SSO unless the provider is
 trusted for MFA and asserted it (``amr``/``acr``). Such a session also satisfies "require MFA".
@@ -40,8 +51,9 @@ from vexora.api.context import RequestContext
 from vexora.core.audit import service as audit
 from vexora.core.identity import auth_service, oidc
 from vexora.core.identity.models import IdentityProvider, User, UserIdentity
-from vexora.core.rbac.models import Role, UserRole
-from vexora.core.rbac.registry import SUPER_ADMIN
+from vexora.core.rbac import service as rbac
+from vexora.core.rbac.models import Role, RolePermission, UserRole
+from vexora.core.rbac.registry import PRIVILEGED_PERMISSION_CODES, SUPER_ADMIN
 from vexora.core.security import crypto
 from vexora.core.settings import service as settings_service
 from vexora.db.base import utcnow
@@ -64,6 +76,49 @@ ERROR_CODES = frozenset(
     }
 )
 KEY_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$")
+RESERVED_PREFIX = "$"
+OPTIONS_KEY = "$options"
+MFA_ACR_KEY = "$mfa_acr"
+OPT_TRUST_EMAIL = "trust_email"
+
+
+def group_mapping(p: IdentityProvider) -> dict[str, list[str]]:
+    """The group -> role keys mapping, without the reserved option keys."""
+    return {
+        k: list(v)
+        for k, v in (p.role_mapping or {}).items()
+        if not k.startswith(RESERVED_PREFIX) and isinstance(v, list)
+    }
+
+
+def _option_list(p: IdentityProvider, key: str) -> list[str]:
+    v = (p.role_mapping or {}).get(key)
+    return [str(x) for x in v] if isinstance(v, list) else []
+
+
+def trusts_email(p: IdentityProvider) -> bool:
+    return OPT_TRUST_EMAIL in _option_list(p, OPTIONS_KEY)
+
+
+def mfa_acr_values(p: IdentityProvider) -> list[str]:
+    return _option_list(p, MFA_ACR_KEY)
+
+
+def store_mapping(
+    groups: dict[str, list[str]], *, trust_email: bool, mfa_acr: list[str]
+) -> dict[str, list[str]]:
+    """Build the stored ``role_mapping`` value: the group mapping plus the reserved options."""
+    out = dict(groups)
+    if trust_email:
+        out[OPTIONS_KEY] = [OPT_TRUST_EMAIL]
+    if mfa_acr:
+        out[MFA_ACR_KEY] = sorted(set(mfa_acr))
+    return out
+
+
+def super_admin_equivalent(codes: set[str] | frozenset[str]) -> bool:
+    """A role that holds every privileged permission is as powerful as Super Admin."""
+    return PRIVILEGED_PERMISSION_CODES <= set(codes)
 
 
 class SsoFailure(Exception):
@@ -89,11 +144,11 @@ def safe_next(path: str | None) -> str:
 
 
 async def redirect_uri(db: AsyncSession, request_base: str, key: str) -> str:
-    """Absolute callback URL. Uses the configured public URL so it matches what was
-    registered at the provider even behind a reverse proxy."""
-    from vexora.integrations.notify import service as notify
+    """Absolute callback URL. Uses the public URL (the operator pin ``VEXORA_PUBLIC_URL`` first,
+    then the setting) so it matches what was registered at the provider behind a proxy."""
+    from vexora.core.identity.password_reset import link_base
 
-    base = (await notify.settings(db))["public_url"] or request_base
+    base = await link_base(db) or request_base
     return str(base).rstrip("/") + CALLBACK_PATH.format(key=key)
 
 
@@ -195,13 +250,24 @@ async def _roles_for(
     db: AsyncSession, p: IdentityProvider, groups: list[str]
 ) -> tuple[set[uuid.UUID], set[uuid.UUID]]:
     """(wanted role ids from the user's groups, every role id the mapping manages)."""
-    mapping: dict[str, list[str]] = p.role_mapping or {}
+    mapping = group_mapping(p)
     managed_keys = {k for keys in mapping.values() for k in keys if k != SUPER_ADMIN}
     wanted_keys = {k for g in groups for k in mapping.get(g, []) if k != SUPER_ADMIN}
     if not managed_keys:
         return set(), set()
     rows = (await db.execute(select(Role.key, Role.id).where(Role.key.in_(managed_keys)))).all()
     ids = dict(rows)
+    perms: dict[uuid.UUID, set[str]] = {}
+    for rid, code in (
+        await db.execute(
+            select(RolePermission.role_id, RolePermission.permission_code).where(
+                RolePermission.role_id.in_(ids.values())
+            )
+        )
+    ).all():
+        perms.setdefault(rid, set()).add(code)
+    # A role widened to Super Admin power after it was mapped is neither granted nor removed.
+    ids = {k: i for k, i in ids.items() if not super_admin_equivalent(perms.get(i, set()))}
     return {ids[k] for k in wanted_keys if k in ids}, set(ids.values())
 
 
@@ -253,22 +319,41 @@ async def _match_user(
 
     if not ident.email:
         raise SsoFailure("no_account", "the provider did not send an e-mail address")
-    if ident.email_verified is False:
-        raise SsoFailure("no_account", "the provider marks the e-mail address as unverified")
+    # Matching or creating by e-mail needs the provider to assert it verified the address, or an
+    # administrator's explicit "trust e-mail" for a provider that never sends the claim.
+    by_trust = ident.email_verified is None and trusts_email(p)
+    if ident.email_verified is not True and not by_trust:
+        raise SsoFailure("no_account", "the provider does not assert a verified e-mail address")
     user = await db.scalar(select(User).where(User.email == ident.email))
-    if user is not None:
-        already = await db.scalar(
-            select(UserIdentity.id).where(
-                UserIdentity.provider_id == p.id, UserIdentity.user_id == user.id
+    if user is not None and by_trust:
+        if await rbac.assigned_permissions(db, user.id) & PRIVILEGED_PERMISSION_CODES:
+            raise SsoFailure(
+                "no_account",
+                f"{ident.email} holds privileged permissions; never matched on a trusted e-mail",
             )
-        )
-        if already:
+    if user is not None:
+        linked = (
+            await db.scalars(
+                select(UserIdentity.provider_id).where(UserIdentity.user_id == user.id)
+            )
+        ).all()
+        if p.id in linked:
             raise SsoFailure("invalid", "this account is linked to another subject at the provider")
+        if linked:
+            # An account already bound to another provider is never re-bound by e-mail.
+            raise SsoFailure("invalid", "this account is linked to another identity provider")
         if user.auth_source != "oidc":
             if not p.link_existing:
                 raise SsoFailure("local_account", f"a local account with {ident.email} exists")
+            if await rbac.assigned_permissions(db, user.id) & PRIVILEGED_PERMISSION_CODES:
+                # Privileged local accounts are linked by an administrator, never by e-mail.
+                raise SsoFailure(
+                    "local_account", f"{ident.email} holds privileged permissions; not linked"
+                )
             user.auth_source, user.password_hash = "oidc", None
             user.must_change_password = False
+            # Sessions opened with the removed password end with it.
+            revoked = await auth_service.revoke_user_sessions(db, user.id, "sso_linked")
             audit.record(
                 db,
                 category="user_management",
@@ -276,7 +361,12 @@ async def _match_user(
                 actor_label=label,
                 resource_type="user",
                 resource_id=user.id,
-                details={"provider": p.key, "converted_from": "local"},
+                details={
+                    "provider": p.key,
+                    "converted_from": "local",
+                    "sessions_revoked": revoked,
+                    **({"email_trusted_by_option": True} if by_trust else {}),
+                },
             )
     else:
         if not p.auto_create:
@@ -373,7 +463,7 @@ async def _complete(
             jwks_uri=doc["jwks_uri"],
         )
         extra = await oidc.userinfo(doc, str(tokens.get("access_token") or ""))
-        ident = oidc.identity_from(claims, extra, p.group_claim)
+        ident = oidc.identity_from(claims, extra, p.group_claim, frozenset(mfa_acr_values(p)))
     except oidc.OidcError as exc:
         raise SsoFailure("invalid", str(exc)) from exc
 

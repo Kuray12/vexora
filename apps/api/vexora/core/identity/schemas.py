@@ -55,6 +55,21 @@ class MfaSetupOut(BaseModel):
     otpauth_uri: str
 
 
+class MfaSetup(_In):
+    # the current password (local accounts); SSO accounts need a recent sign-in instead
+    password: str | None = Field(default=None, max_length=256)
+
+
+class MfaEnable(MfaCode):
+    password: str | None = Field(default=None, max_length=256)
+
+
+class RecoveryRegenerate(_In):
+    # local accounts: password + TOTP code; SSO accounts: a TOTP code or a recovery code
+    password: str | None = Field(default=None, max_length=256)
+    code: str = Field(min_length=6, max_length=24)
+
+
 class MfaDisable(_In):
     password: str = Field(min_length=1, max_length=256)
     code: str = Field(min_length=6, max_length=24)

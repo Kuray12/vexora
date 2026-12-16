@@ -21,6 +21,8 @@ not exist yet, and the UI marks it *Planned*.
 | `incidents.create` | Incidents | Create / escalate to incident | P6 |
 | `incidents.update` | Incidents | Update incidents | P6 |
 | `incidents.assign` | Incidents | Assign incidents | P6 |
+| `assets.read` | Assets | View the asset inventory and asset history | P6 |
+| `assets.manage` | Assets | Add, edit, import and delete assets; set criticality and ownership | P6 |
 | `investigation.read` | Investigation | View investigations | P4 |
 | `investigation.execute` | Investigation | Start / re-run AI investigation | P4 |
 | `attack_graph.read` | Attack graph | View attack graphs | P5 |
@@ -83,6 +85,8 @@ AUD = Auditor · VIEW = Viewer
 | incidents.create | ✓ | | ✓ | ✓ | ✓ | | ✓ | | | |
 | incidents.update | ✓ | | ✓ | | ✓ | | ✓ | | | |
 | incidents.assign | ✓ | | ✓ | | ✓ | | | | | |
+| assets.read | ✓ | | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
+| assets.manage | ✓ | | ✓ | | | | | ✓ | | |
 | investigation.read | ✓ | | ✓ | ✓ | ✓ | ✓ | ✓ | | ✓ | |
 | investigation.execute | ✓ | | ✓ | | ✓ | ✓ | | | | |
 | attack_graph.read | ✓ | | ✓ | ✓ | ✓ | ✓ | ✓ | | ✓ | |
@@ -132,7 +136,11 @@ Notes:
 
 - **Administrator** has no SOC data permissions. Platform administration and
   security operations are deliberately separate. An organisation that wants
-  both assigns two roles.
+  both assigns two roles. This separation limits what the role reads by default;
+  it is not a hard boundary: an Administrator can create and manage SOC users and
+  roles with non-privileged SOC permissions (including for an account they control),
+  so trust the role like those users. Privileged permissions stay behind the grant
+  and target ceilings.
 - **Separation of duties**: `response.request`, `response.approve` and
   `response.execute` are distinct permissions. The approval service rejects an
   approval by the requester, even when that user holds both permissions, unless

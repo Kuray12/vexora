@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useParams, useRouter } from "next/navigation"
-import { ArrowLeft, CheckCircle2, KeyRound, Loader2, PlugZap, RefreshCw, Trash2, XCircle } from "lucide-react"
+import { ArrowLeft, CheckCircle2, KeyRound, Loader2, PlugZap, RefreshCw, XCircle } from "lucide-react"
 import { useState } from "react"
 import { toast } from "sonner"
 
@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button"
 import { Panel } from "@/components/ui/panel"
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states"
 import { BlocklistFeedPanel } from "@/components/integrations/blocklist-feed"
-import { EditConnectorButton } from "@/components/integrations/connector-edit"
+import { DeleteConnectorButton, EditConnectorButton } from "@/components/integrations/connector-edit"
 import { Switch } from "@/components/ui/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { api } from "@/lib/api"
@@ -32,7 +32,6 @@ export function ConnectorDetailView() {
   const qc = useQueryClient()
   const router = useRouter()
   const manage = can("integrations.update")
-  const [del, setDel] = useState(false)
   const [retrust, setRetrust] = useState(false)
 
   const q = useQuery({ queryKey: ["connectors", id], queryFn: () => api<Connector>(`/integrations/connectors/${id}`), refetchInterval: 5_000 })
@@ -206,7 +205,7 @@ export function ConnectorDetailView() {
             {manage && credFields.length > 0 && <p className="mt-2 flex items-center gap-1.5 text-[11px] text-subtle"><KeyRound className="size-3" /> To rotate them, use Edit (locked: confirm and retype the connector name).</p>}
           </Panel>
           {can("integrations.delete") && (
-            <Button variant="destructive" onClick={() => setDel(true)} className="self-start"><Trash2 className="size-4" /> Delete connector</Button>
+            <DeleteConnectorButton c={c} onDeleted={() => { refresh(); router.replace("/integrations/siem") }} />
           )}
         </div>
       </div>
@@ -215,12 +214,6 @@ export function ConnectorDetailView() {
         description="Use this only after the server certificate was renewed intentionally. VEXORA pins the certificate the server presents now; compare its fingerprint with the server afterwards and run a connection test."
         onConfirm={async () => {
           try { await api(`/integrations/connectors/${id}/retrust`, { method: "POST" }); refresh(); toast.success("New certificate pinned; run a connection test") }
-          catch (e) { toastError(e); throw e }
-        }} />
-      <ConfirmDialog open={del} onOpenChange={setDel} title="Delete connector" destructive confirmLabel="Delete"
-        description="Sync stops and the stored credentials are deleted. Alerts already ingested are kept as evidence."
-        onConfirm={async () => {
-          try { await api(`/integrations/connectors/${id}`, { method: "DELETE" }); refresh(); router.replace("/integrations/siem") }
           catch (e) { toastError(e); throw e }
         }} />
     </>

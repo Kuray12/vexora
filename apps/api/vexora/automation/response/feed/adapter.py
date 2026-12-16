@@ -7,6 +7,7 @@ import uuid
 from typing import TYPE_CHECKING, Any, Literal
 
 from vexora.automation.response.adapters import Plan
+from vexora.automation.response.capabilities import canonical_ip
 from vexora.automation.response.feed import repository as repo
 from vexora.db.session import get_sessionmaker
 from vexora.integrations.connectors.base import CheckResult, ConnectorError, TestResult
@@ -56,7 +57,7 @@ class FeedAdapter:
         if not self._feed_enabled:
             raise ConnectorError("response actions are off for this connector")
         try:
-            ip = str(ipaddress.ip_address(target.strip()))
+            ip = str(canonical_ip(ipaddress.ip_address(target.strip())))
         except ValueError as exc:
             raise ConnectorError(f"{target!r} is not an IP address") from exc
         op: Operation = "add" if capability == BLOCK else "remove"
@@ -78,6 +79,8 @@ class FeedAdapter:
                         await repo.add_entry(db, cid, value)
                     else:
                         await repo.remove_entry(db, cid, value)
+                        if ":" not in value:  # also withdraw a legacy ::ffff: (IPv4-mapped) row
+                            await repo.remove_entry(db, cid, f"::ffff:{value}")
                 except repo.FeedFullError as exc:
                     raise ConnectorError(str(exc)) from exc
                 responses.append({"call": f"feed {op} {value}", "status": "ok"})

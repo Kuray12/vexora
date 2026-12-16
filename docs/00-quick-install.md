@@ -125,7 +125,7 @@ Start them only when you need them:
 | Symptom | Check |
 |---|---|
 | `permission denied … docker.sock` | Your user is not in the `docker` group (see *Before you start*), or use `sudo` |
-| `Pool overlaps with other one on this address space` | Another Docker network uses 172.30.10.0/24. Set `VEXORA_DOCKER_SUBNET` (e.g. `10.213.10.0/24`) and `VEXORA_GATEWAY_IP` (e.g. `10.213.10.10`) in `.env`, then `docker compose up -d` again |
+| `Pool overlaps with other one on this address space` | Another Docker network uses 172.30.10.0/24. Set `VEXORA_DOCKER_SUBNET` (e.g. `10.213.10.0/24`), `VEXORA_DOCKER_IP_RANGE` (its upper half, e.g. `10.213.10.128/25`) and `VEXORA_GATEWAY_IP` (outside that range, e.g. `10.213.10.10`) in `.env`, then `docker compose up -d` again |
 | `pull access denied for vexora-api` | Harmless on older copies: the image is built locally, not pulled. Current `docker-compose.yml` sets `pull_policy: never` on the services that reuse it |
 | `.env already exists` | An installation already exists here. Keep its `.env`; do not use `--force` on a server with data |
 | Port 3080 already in use | Set another port in `.env`: `WEB_PORT=8443`, then `docker compose up -d` |

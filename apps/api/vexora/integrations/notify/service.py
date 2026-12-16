@@ -27,7 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from vexora.core.security import crypto
+from vexora.core.security import crypto, netguard
 from vexora.db.base import utcnow
 
 log = logging.getLogger("vexora.notify")
@@ -40,6 +40,7 @@ EVENTS = {
     "case_verdict": "Case verdict (AI or analyst)",
     "incident_opened": "Incident opened",
     "brand_lookalike": "Brand lookalike domain",
+    "sla_breach": "SLA at risk or breached",
 }
 SEV_ORDER = ["informational", "low", "medium", "high", "critical"]
 SEV_COLOR = {
@@ -86,6 +87,7 @@ class Rules(BaseModel):
             "case_verdict",
             "incident_opened",
             "brand_lookalike",
+            "sla_breach",
         ]
     )
     min_severity: str = "high"
@@ -131,6 +133,10 @@ def validate_channel(
         port = int(config.get("smtp_port") or 587)
         if port not in (465, 587, 25, 2525):
             raise ChannelError("SMTP port must be 465 (TLS) or 587/25/2525 (STARTTLS)")
+        try:  # never a cloud metadata / link-local address (resolved again before sending)
+            netguard.literal_check_not_metadata(f"smtp://{host}:{port}")
+        except netguard.UnsafeDestination as exc:
+            raise ChannelError(str(exc)) from exc
         sender = str(config.get("from_address") or "").strip()
         to = [
             x.strip() for x in str(config.get("to") or "").replace(";", ",").split(",") if x.strip()
@@ -519,6 +525,16 @@ async def _post(url: str, json: dict[str, Any]) -> None:
         raise ChannelError(f"HTTP {r.status_code}")
 
 
+async def _smtp_guard(cfg: dict[str, Any]) -> None:
+    """Resolve the SMTP host right before sending: no metadata / link-local address."""
+    try:
+        await netguard.check_not_metadata(f"smtp://{cfg['smtp_host']}:{cfg['smtp_port']}")
+    except netguard.UnsafeDestination as exc:
+        if isinstance(exc.__cause__, OSError):
+            return  # does not resolve: smtplib reports the connection failure itself
+        raise ChannelError(f"SMTP: {exc}") from exc
+
+
 def _smtp_send(
     cfg: dict[str, Any], password: str | None, subject: str, text: str, body: str
 ) -> None:
@@ -571,6 +587,7 @@ async def send(db: AsyncSession, ch: Any, p: dict[str, Any]) -> None:
                 raise ChannelError(f"Telegram chat {chat}: {type(exc).__name__}") from exc
     elif ch.kind == "email":
         subject, text, body = email_message(p, base)
+        await _smtp_guard(ch.config)
         try:
             await asyncio.to_thread(_smtp_send, ch.config, secret, subject, text, body)
         except (smtplib.SMTPException, OSError) as exc:
@@ -625,17 +642,29 @@ def parse_rules(raw: dict[str, Any] | None) -> dict[str, Any]:
 # --------------------------------------------------------------------------- account e-mail
 
 
+async def account_mail_channel_id(db: AsyncSession) -> uuid.UUID | None:
+    """The channel pinned in Settings → Security (settings.manage), if any."""
+    from vexora.core.settings import service as settings_service
+
+    cid = (await settings_service.load(db)).security.account_mail_channel_id
+    return uuid.UUID(cid) if cid else None
+
+
 async def account_mail_channel(db: AsyncSession) -> Any | None:
-    """The SMTP settings used for account e-mail (password reset): the first enabled e-mail
-    channel by name. Its recipients are ignored; account mail goes to the user only."""
+    """The SMTP settings used for account e-mail (password reset): only the e-mail channel an
+    administrator pinned in Settings → Security, never one picked by name, so a holder of
+    integrations.* cannot choose where reset links go. None (mail not configured) when nothing
+    is pinned or the pinned channel is gone, disabled or not e-mail. Its recipients are
+    ignored; account mail goes to the user only."""
     from vexora.integrations.notify.models import NotificationChannel
 
-    return await db.scalar(
-        select(NotificationChannel)
-        .where(NotificationChannel.kind == "email", NotificationChannel.enabled.is_(True))
-        .order_by(NotificationChannel.name)
-        .limit(1)
-    )
+    cid = await account_mail_channel_id(db)
+    if cid is None:
+        return None
+    ch = await db.get(NotificationChannel, cid)
+    if ch is None or ch.kind != "email" or not ch.enabled:
+        return None
+    return ch
 
 
 async def send_account_email(db: AsyncSession, to: str, subject: str, text: str, body: str) -> None:
@@ -647,6 +676,7 @@ async def send_account_email(db: AsyncSession, to: str, subject: str, text: str,
         raise ChannelError("the account has no deliverable e-mail address")
     secret = crypto.decrypt(ch.secret_enc, purpose=PURPOSE) if ch.secret_enc else None
     cfg = {**ch.config, "to": [to]}
+    await _smtp_guard(cfg)
     try:
         await asyncio.to_thread(_smtp_send, cfg, secret, subject, text, body)
     except (smtplib.SMTPException, OSError) as exc:

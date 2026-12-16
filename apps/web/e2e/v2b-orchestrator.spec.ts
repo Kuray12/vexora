@@ -45,14 +45,14 @@ test("agent workforce shows honest readiness; admin can edit limits", async ({ p
   // Investigation needs telemetry and an active AI provider; this instance may have both.
   await expect(page.getByRole("button", { name: /Investigation Analyst/ })).toContainText(
     state.telemetry && state.llm ? "Ready" : "Blocked by dependency")
-  await page.getByRole("button", { name: /Penetration Tester/ }).click()
+  await page.getByRole("button", { name: /Malware Analyst/ }).click()
   const sheet = page.getByRole("dialog")
   await expect(sheet.getByText("Tool allowlist", { exact: true })).toBeVisible()
-  await expect(sheet.getByText("Approved, isolated assessment execution policy")).toBeVisible()
+  await expect(sheet.getByText("Authorised, isolated malware sandbox integration")).toBeVisible()
   // Edit a limit, verify, and restore it (each save is awaited, so the restore always lands).
   const original = await sheet.getByLabel("Timeout (seconds)").inputValue()
   const changed = original === "1500" ? "1600" : "1500"
-  const saved = () => page.waitForResponse((r) => r.url().includes("/api/v1/agents/penetration_tester") && r.request().method() === "PATCH" && r.ok())
+  const saved = () => page.waitForResponse((r) => r.url().includes("/api/v1/agents/malware_analyst") && r.request().method() === "PATCH" && r.ok())
   await sheet.getByLabel("Timeout (seconds)").fill(changed)
   await Promise.all([saved(), sheet.getByRole("button", { name: "Save limits" }).click()])
   await expect(sheet.getByLabel("Timeout (seconds)")).toHaveValue(changed)

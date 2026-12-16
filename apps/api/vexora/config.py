@@ -22,7 +22,10 @@ class Settings(BaseSettings):
         env_prefix="VEXORA_", env_file=".env", env_file_encoding="utf-8", extra="ignore"
     )
 
-    environment: Environment = "development"
+    # Unset means production (fail closed): the strict guards below apply unless a
+    # deployment explicitly says development / test (compose, generate_env.py and the test
+    # suite all set it explicitly).
+    environment: Environment = "production"
     app_name: str = "VEXORA AI-CARES CIT"
     version: str = Field(default_factory=lambda: __import__("vexora").__version__)
 
@@ -56,6 +59,11 @@ class Settings(BaseSettings):
     )
 
     # --- HTTP ------------------------------------------------------------------
+    public_url: str | None = Field(
+        default=None,
+        description="Pinned public URL (https://soc.example.com). When set, password-reset links "
+        "and SSO callbacks always use it instead of the public URL setting in the UI.",
+    )
     cors_origins: list[str] = Field(default_factory=list)
     trusted_proxies: list[str] = Field(
         default_factory=list,
@@ -65,6 +73,9 @@ class Settings(BaseSettings):
     session_cookie_name: str = "vexora_session"
     csrf_cookie_name: str = "vexora_csrf"
     enable_docs: bool = False
+    # App-level request body cap (bytes), independent of the gateway / ingress in front.
+    # Upload routes have their own larger caps (vexora/api/body_limit.py).
+    max_request_body_bytes: int = Field(default=2 * 1024 * 1024, ge=64 * 1024)
 
     # --- auth rate limits (per window) ----------------------------------------
     # Per-IP limit is deliberately generous: SOC teams often share one NAT address.
@@ -84,6 +95,21 @@ class Settings(BaseSettings):
     def _validate_cidrs(cls, v: list[str]) -> list[str]:
         for cidr in v:
             ipaddress.ip_network(cidr, strict=False)
+        return v
+
+    @field_validator("cors_origins")
+    @classmethod
+    def _no_wildcard_origins(cls, v: list[str]) -> list[str]:
+        # CORS is always sent with allow_credentials=True: a wildcard (or "null") origin
+        # would let any site make credentialed requests with the user's session.
+        for origin in v:
+            o = origin.strip()
+            if "*" in o or o.lower() == "null" or not o.startswith(("https://", "http://")):
+                raise ValueError(
+                    f"VEXORA_CORS_ORIGINS entry {o[:80]!r} is not allowed: list exact "
+                    "origins (https://host[:port]); wildcards are refused because "
+                    "credentials are allowed"
+                )
         return v
 
     @model_validator(mode="after")

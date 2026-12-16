@@ -284,10 +284,11 @@ async def _apply_status(
         )
         await db.commit()
         if body.status == "investigating":
-            from vexora.soc_operations.investigations.auto_case import ensure_case
+            from vexora.soc_operations.investigations.auto_case import ensure_cases_per_asset
 
-            # an alert an analyst investigates belongs to a case (existing or new)
-            await ensure_case(
+            # an alert an analyst investigates belongs to a case (existing or new); a bulk
+            # change applies that rule per alert/asset and never merges unrelated alerts
+            await ensure_cases_per_asset(
                 db,
                 [a.id for a in changed],
                 origin="analyst",

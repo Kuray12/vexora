@@ -46,6 +46,14 @@ The footer shows the running version on every page.
 - The API verifies the signature, and so does the **updater, independently**.
 - The updater also checks: the version is newer, the upgrade path (`min_upgrade_from`), and that each pulled or loaded image ID equals the signed one.
 - Unsigned or unknown-key entries in a feed are listed as "ignored untrusted releases" and are never offered.
+- The updater compares against the **newest** version it can establish: `VEXORA_VERSION` in `.env`, the version the running API container reports, and the version the API recorded in the job. If none is known it refuses to update (it never assumes `0.0.0`).
+
+**Feed freshness (signed expiry)**
+- `release.py feed --key …` (and `release.py refresh --channel … --key …`) adds a signed freshness statement to the feed: `{"freshness": {"statement": {"product", "channel", "issued_at", "expires"}, "signature", "key_id"}}`, valid 14 days by default (`--valid-days`).
+- When a feed carries it, the platform refuses the feed if the signature does not verify, it names another channel, it has **expired**, it is dated in the future, or it is **older than a statement already seen** (rollback). A feed host can therefore no longer freeze an installation on a stale feed that hides a security release. Once a signed feed was seen, a feed without the statement is refused too.
+- Re-publish the feed (`refresh`) well before it expires, or every installation reports "the update feed expired".
+- Feeds without the statement keep working; the check result then carries `feed_signed: false` and a warning.
+- The feed is downloaded as a stream and abandoned as soon as it exceeds 2 MB.
 
 ## 3. How an update is installed: the updater agent
 
@@ -66,6 +74,8 @@ docker compose --profile updater up -d updater
 | rollback | Previous images restored | If the previous version is not healthy either, the backup is restored |
 
 The updater changes only the image lines and `VEXORA_VERSION` in `.env`; all other settings and secrets stay as they are. The API and updater communicate only through files in the shared `updates` volume.
+
+Offline bundles must be **uncompressed** tar files (as `release.py bundle` writes them); compressed uploads are refused. After the job, successful or not, the updater deletes the uploaded bundle and the `images.tar` it extracted from it (the images are in the Docker store by then; a failed bundle has to be uploaded again).
 
 **If a client does not allow a Docker-socket container**
 - Run the same procedure from the host: `python3 apps/updater/updater.py apply <job.json>` (needs python3 with cryptography and the docker CLI).
@@ -112,6 +122,20 @@ policy window. When `apps/updater` itself changes, restart it afterwards with th
 of step 2. Anyone who can push to the branch can deploy to the server: protect the branch
 and use two-factor authentication on the accounts with write access.
 
+**Signed commits (recommended, opt-in).** Put an ssh-keygen *allowed signers* file next to
+the deploy key, e.g. `~/.ssh/allowed_signers` with one line per maintainer
+(`alice@example.com ssh-ed25519 AAAA…`), and set
+`VEXORA_GIT_ALLOWED_SIGNERS=/host-ssh/allowed_signers` in `.env`. The updater then runs
+`git verify-commit` on **every** commit between the installed and the target commit (at most
+500) and refuses the update if any is unsigned or signed by a key that is not listed. Sign
+commits with `git config gpg.format ssh` and `git config user.signingkey ~/.ssh/id_ed25519.pub`
+(`git commit -S`); commits merged in the GitHub web UI are signed by GitHub's key, add it too
+if you merge there. The check result shows `signatures: verified | unverified | not_configured`.
+
+**Automatic installation in git mode** (`auto_install = all`) only installs commits whose
+signatures were **verified**. Without `VEXORA_GIT_ALLOWED_SIGNERS` git updates are never
+installed unattended; an administrator can still install them with the button.
+
 **Kubernetes:** use GitOps (Argo CD / Flux) or `helm upgrade` with the image tags of the release. The chart's pre-upgrade hook runs the migrations.
 
 ## 4. Releasing (Clarus-IT)
@@ -149,7 +173,8 @@ Clients on the security policy receive it automatically in their next window.
 ```bash
 uv run --directory apps/api python ../../release/release.py build  --version X --registry R --push
 uv run --directory apps/api python ../../release/release.py sign   --version X --key <vault>/vexora-release.key.pem
-uv run --directory apps/api python ../../release/release.py feed   --version X --channel stable
+uv run --directory apps/api python ../../release/release.py feed   --version X --channel stable --key <vault>/vexora-release.key.pem
+uv run --directory apps/api python ../../release/release.py refresh --channel stable --key <vault>/vexora-release.key.pem   # before the feed expires
 uv run --directory apps/api python ../../release/release.py bundle --version X
 ```
 
@@ -170,6 +195,11 @@ uv run --directory apps/api python ../../release/release.py bundle --version X
 - Audit-chain status and worker heartbeats.
 - Every connector's health and last error.
 - Failed syncs (3 days), agent-step outcomes and AI-call outcomes.
+
+Connector and sync **error texts are scrubbed** before they are written: URL paths and query
+strings, JSON / quoted response bodies, e-mail addresses and long token-like strings are
+removed and each error is cut to 240 characters, so a vendor response quoted in an error
+cannot carry a token into the bundle.
 
 **What it never contains**
 - Secrets, alert contents or evidence.

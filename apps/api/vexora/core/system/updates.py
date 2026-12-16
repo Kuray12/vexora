@@ -69,15 +69,22 @@ def updater_state() -> dict[str, Any]:
 async def fetch_feed(url: str) -> dict[str, Any]:
     if not url.startswith("https://"):
         raise releases.ReleaseError("the update feed must use https://")
-    async with httpx.AsyncClient(
-        timeout=20, follow_redirects=False, headers={"User-Agent": f"vexora/{vexora.__version__}"}
-    ) as c:
-        r = await c.get(url)
-    if r.status_code != 200:
-        raise releases.ReleaseError(f"update feed returned HTTP {r.status_code}")
-    if len(r.content) > MAX_FEED_BYTES:
-        raise releases.ReleaseError("update feed is too large")
-    data = r.json()
+    buf = bytearray()
+    async with (
+        httpx.AsyncClient(
+            timeout=20,
+            follow_redirects=False,
+            headers={"User-Agent": f"vexora/{vexora.__version__}"},
+        ) as c,
+        c.stream("GET", url) as r,
+    ):
+        if r.status_code != 200:
+            raise releases.ReleaseError(f"update feed returned HTTP {r.status_code}")
+        async for chunk in r.aiter_bytes():  # never buffer more than the cap
+            buf += chunk
+            if len(buf) > MAX_FEED_BYTES:
+                raise releases.ReleaseError("update feed is too large")
+    data = json.loads(bytes(buf))
     if not isinstance(data, dict):
         raise releases.ReleaseError("update feed is not a JSON object")
     return data
@@ -136,11 +143,17 @@ async def check(db: AsyncSession, fetch: Any = None) -> dict[str, Any]:
     if url is None:
         result["error"] = "No update feed is configured (VEXORA_UPDATE_FEED_URL)."
     else:
+        prev = await db.get(SystemSetting, STATUS_KEY)
+        seen = (prev.value or {}).get("feed_issued_at") if prev else None
         try:
             feed = await (fetch or fetch_feed)(url)
-            result |= releases.plan(feed, vexora.__version__)
+            result |= releases.plan(
+                feed, vexora.__version__, channel=cfg.channel, seen_issued_at=seen
+            )
         except (releases.ReleaseError, httpx.HTTPError, ValueError) as exc:
             result["error"] = str(exc)[:300]
+            if seen:  # keep the newest signed feed date seen (rollback protection)
+                result["feed_issued_at"] = seen
     await _save_status(db, result)
     return result
 
@@ -202,6 +215,7 @@ def _write_job(
     manifest: releases.Manifest,
     actor: Actor,
     source: str,
+    channel: str,
     bundle: str | None = None,
 ) -> dict[str, Any]:
     jobs_dir = _jobs_dir()
@@ -210,6 +224,7 @@ def _write_job(
         "version": manifest.version,
         "from_version": vexora.__version__,
         "severity": manifest.severity,
+        "channel": channel,  # the updater re-checks the signed manifest channel against it
         "source": source,
         "bundle": bundle,
         "requested_by": actor.label,
@@ -270,13 +285,18 @@ async def request_install(db: AsyncSession, actor: Actor, version: str) -> dict[
     if not nxt or (nxt.get("manifest") or {}).get("version") != version:
         raise ValidationFailed("That version is not the installable update; check again.")
     manifest = releases.verify(nxt)  # re-verify: never trust stored state blindly
+    channel = (await settings.load(db)).updates.channel
+    try:
+        releases.check_channel(manifest, channel)
+    except releases.ReleaseError as exc:
+        raise Conflict(str(exc), code="wrong_channel") from exc
     if not releases.newer(manifest.version, vexora.__version__):
         raise Conflict(f"{manifest.version} is not newer than the running version.")
     if not updater_state()["online"]:
         raise Conflict(
             "The updater agent is not running; see the manual update steps.", code="updater_offline"
         )
-    job = _write_job(nxt, manifest, actor, "online")
+    job = _write_job(nxt, manifest, actor, "online", channel)
     audit.record(
         db,
         category="configuration",
@@ -297,7 +317,7 @@ def _read_bundle(path: Path) -> tuple[dict[str, Any], releases.Manifest]:
     """Validate an offline bundle (tar with release.json and images.tar); delete it if bad."""
     try:
         try:
-            with tarfile.open(path) as tar:
+            with tarfile.open(path, "r:") as tar:  # uncompressed only (no decompression)
                 if not {"release.json", "images.tar"} <= set(tar.getnames()):
                     raise ValidationFailed(
                         "Not a VEXORA offline bundle (release.json and images.tar expected)."
@@ -322,7 +342,13 @@ def _read_bundle(path: Path) -> tuple[dict[str, Any], releases.Manifest]:
 
 async def accept_bundle(db: AsyncSession, actor: Actor, path: Path) -> dict[str, Any]:
     signed, manifest = await asyncio.to_thread(_read_bundle, path)
-    job = _write_job(signed, manifest, actor, "offline", bundle=path.name)
+    channel = (await settings.load(db)).updates.channel
+    try:
+        releases.check_channel(manifest, channel)
+    except releases.ReleaseError as exc:
+        await asyncio.to_thread(path.unlink, missing_ok=True)
+        raise Conflict(str(exc), code="wrong_channel") from exc
+    job = _write_job(signed, manifest, actor, "offline", channel, bundle=path.name)
     audit.record(
         db,
         category="configuration",
@@ -360,6 +386,9 @@ async def auto_install_if_due(db: AsyncSession) -> dict[str, Any] | None:
             or g.get("ahead")
             or g.get("dirty")
             or g.get("error")
+            # unattended installs only of commits signed by an allowed signer (updater
+            # VEXORA_GIT_ALLOWED_SIGNERS); unsigned updates need an administrator's click
+            or g.get("signatures") != "verified"
             or not in_window(policy, utcnow())
             or not updater_state()["online"]
             or _active_job()
@@ -377,6 +406,8 @@ async def auto_install_if_due(db: AsyncSession) -> dict[str, Any] | None:
     nxt = result.get("next")
     if not nxt or policy.auto_install == "off" or not in_window(policy, utcnow()):
         return None
+    if nxt.get("channel") not in releases.CHANNEL_ACCEPTS.get(policy.channel, frozenset()):
+        return None  # stale status from another channel; request_install re-checks the signature
     if policy.auto_install == "security" and nxt.get("severity") != "security":
         return None
     if not updater_state()["online"] or _active_job():

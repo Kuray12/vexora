@@ -22,11 +22,14 @@ export function StatTile({
   value,
   hint,
   tone = "default",
+  unit,
   unavailable,
   icon,
 }: {
   label: string
   value?: number | null
+  /** Appended to the value, e.g. "%". */
+  unit?: string
   hint?: ReactNode
   tone?: Tone
   /** Reason the metric has no data source yet. */
@@ -47,6 +50,7 @@ export function StatTile({
       ) : (
         <div className={cn("tabular text-2xl font-semibold leading-8", toneClass[tone])}>
           {value ?? "—"}
+          {value !== null && value !== undefined && unit}
         </div>
       )}
       {hint && !unavailable && <div className="truncate text-[11px] text-subtle">{hint}</div>}

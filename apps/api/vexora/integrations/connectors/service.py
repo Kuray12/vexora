@@ -205,6 +205,40 @@ async def create(
     return c
 
 
+# Config fields that decide where the stored secret is sent (or how that peer is trusted).
+# Changing one of them without re-entering the secret would let someone who cannot read
+# the secret redirect it to a host of their choosing.
+ENDPOINT_KEYS = (
+    "url",
+    "base_url",
+    "endpoint_url",
+    "host",
+    "port",
+    "server_name",
+    "ca_pem",
+    "pinned_sha256",
+)
+
+
+def _require_credentials_on_endpoint_change(
+    spec: vendors.VendorSpec, c: Connector, config: dict[str, Any]
+) -> None:
+    if not c.credentials_encrypted or not spec.credentials_model.model_fields:
+        return  # nothing stored that could follow the endpoint
+    new_cfg = spec.config_model.model_validate({**c.config, **config}).model_dump()
+    changed = sorted(
+        k
+        for k in ENDPOINT_KEYS
+        if k in new_cfg and (k in config or k in c.config) and new_cfg.get(k) != c.config.get(k)
+    )
+    if changed:
+        raise ValidationFailed(
+            "Re-enter the credentials when changing where this connector connects to "
+            f"({', '.join(changed)}). Stored credentials are never sent to a new endpoint.",
+            code="credentials_required_on_endpoint_change",
+        )
+
+
 async def update(
     db: AsyncSession,
     actor: Actor,
@@ -220,6 +254,8 @@ async def update(
     spec = spec_of(c)
     if credentials is not None:
         credentials = parse_credentials(spec, credentials)
+    elif config is not None:
+        _require_credentials_on_endpoint_change(spec, c, config)
     if name is not None and name.strip() != c.name:
         if await db.scalar(
             select(Connector.id).where(Connector.name == name.strip(), Connector.id != c.id)

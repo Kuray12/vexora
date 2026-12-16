@@ -43,10 +43,10 @@ export function AccountView() {
           actions={u.mfa_enabled ? <Badge variant="success"><ShieldCheck /> Enabled</Badge> : <Badge variant="warning">Not enrolled</Badge>}>
           {u.mfa_enabled ? (
             <div className="flex flex-col gap-5">
-              <RecoveryCodes />
+              <RecoveryCodes local={u.auth_source === "local"} />
               <DisableMfa onDone={refresh} />
             </div>
-          ) : <MfaEnrollment onDone={refresh} />}
+          ) : <MfaEnrollment onDone={refresh} requirePassword={u.auth_source === "local"} />}
         </Panel>
 
         {u.auth_source === "local" ? (
@@ -67,7 +67,7 @@ export function AccountView() {
   )
 }
 
-function RecoveryCodes() {
+function RecoveryCodes({ local }: { local: boolean }) {
   const qc = useQueryClient()
   const q = useQuery({ queryKey: ["auth", "recovery-codes"], queryFn: () => api<{ remaining: number }>("/auth/mfa/recovery-codes") })
   const [open, setOpen] = useState(false)
@@ -82,7 +82,10 @@ function RecoveryCodes() {
     setBusy(true)
     setErrors(null)
     try {
-      const r = await api<{ codes: string[] }>("/auth/mfa/recovery-codes", { method: "POST", body: { password, code: code.replace(/\s/g, "") } })
+      const r = await api<{ codes: string[] }>("/auth/mfa/recovery-codes", {
+        method: "POST",
+        body: { code: code.replace(/\s/g, ""), ...(local ? { password } : {}) },
+      })
       setCodes(r.codes)
       setOpen(false)
       setPassword("")
@@ -113,13 +116,24 @@ function RecoveryCodes() {
       )}
       {open && (
         <form onSubmit={submit} className="flex max-w-sm flex-col gap-4">
-          <p className="text-xs text-muted-foreground">New codes replace all existing ones. Confirm with your password and a current authenticator code.</p>
-          <Field id="rc-pw" label="Password">
-            <Input id="rc-pw" type="password" autoComplete="current-password" required value={password}
-              onChange={(e) => setPassword(e.target.value)} />
-          </Field>
+          <p className="text-xs text-muted-foreground">
+            {local
+              ? "New codes replace all existing ones. Confirm with your password and a current authenticator code."
+              : "New codes replace all existing ones. Confirm with a current authenticator code or an unused recovery code."}
+          </p>
+          {local && (
+            <Field id="rc-pw" label="Password">
+              <Input id="rc-pw" type="password" autoComplete="current-password" required value={password}
+                onChange={(e) => setPassword(e.target.value)} />
+            </Field>
+          )}
           <Field id="rc-code" label="Verification code">
-            <CodeInput id="rc-code" required value={code} onChange={(e) => setCode(e.target.value)} />
+            {local ? (
+              <CodeInput id="rc-code" required value={code} onChange={(e) => setCode(e.target.value)} />
+            ) : (
+              <Input id="rc-code" required autoComplete="one-time-code" placeholder="123456 or XXXXX-XXXXX" maxLength={13}
+                className="font-mono" value={code} onChange={(e) => setCode(e.target.value)} />
+            )}
           </Field>
           <FormError lines={errors} />
           <div className="flex gap-2">

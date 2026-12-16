@@ -314,7 +314,8 @@ async def stream(
                     if a["tools"] is None
                     else {k: v for k, v in everything.items() if k in set(a["tools"])}
                 )
-                if "ai.execute" in permissions:  # knowledge base, scoped to this agent
+                # Knowledge base, scoped to this agent; same permission as the knowledge API.
+                if kb.KB_READ in permissions:
                     base = {**base, "kb.search": kb.tool(a["key"])}
                 return base
 

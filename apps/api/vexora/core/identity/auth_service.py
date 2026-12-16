@@ -27,6 +27,8 @@ from vexora.db.base import utcnow
 MFA_PENDING_TTL = timedelta(minutes=5)
 MFA_MAX_ATTEMPTS = 5
 MFA_PURPOSE = "mfa-totp"
+# SSO accounts have no password to re-enter: credential changes need a sign-in this recent.
+REAUTH_WINDOW = timedelta(minutes=15)
 TOTP_ISSUER = "VEXORA"
 RECOVERY_CODE_COUNT = 10
 # Upper-case letters and digits without 0/O/1/I/L: 31 symbols, 10 of them ~ 49 bits per code.
@@ -287,21 +289,27 @@ async def _use_recovery_code(db: AsyncSession, user: User, code: str) -> bool:
 
 async def check_second_factor(db: AsyncSession, user: User, code: str) -> str | None:
     """Accept a TOTP code or an unused recovery code. Returns the method used, or None."""
-    if _check_user_totp(user, code):
+    if await _check_user_totp(db, user, code):
         return "totp"
     if await _use_recovery_code(db, user, code):
         return "recovery_code"
     return None
 
 
-def _check_user_totp(user: User, code: str) -> bool:
+async def _check_user_totp(db: AsyncSession, user: User, code: str) -> bool:
     if not user.mfa_secret_encrypted:
         return False
     secret = crypto.decrypt(user.mfa_secret_encrypted, purpose=MFA_PURPOSE)
     step = _match_totp_step(secret, code)
     if step is None:
         return False
-    if user.mfa_last_used_step is not None and step <= user.mfa_last_used_step:
+    # Replay guard: lock the user row and compare with the committed last step, so two
+    # concurrent requests with the same code cannot both pass (the second waits for the lock
+    # and then sees the step the first one stored).
+    last = await db.scalar(
+        select(User.mfa_last_used_step).where(User.id == user.id).with_for_update()
+    )
+    if last is not None and step <= last:
         return False  # replay of an already-used code
     user.mfa_last_used_step = step
     return True
@@ -381,9 +389,54 @@ async def verify_mfa(
     return issued
 
 
-async def mfa_setup(db: AsyncSession, actor: Actor, user: User) -> tuple[str, str]:
+async def reauthenticate(
+    db: AsyncSession,
+    actor: Actor,
+    user: User,
+    session: Session,
+    password: str | None,
+    *,
+    action: str,
+) -> None:
+    """Step-up check before a credential change made with only a session.
+
+    Local accounts re-enter their current password. SSO accounts have no VEXORA password, so
+    their session must come from a recent sign-in (``REAUTH_WINDOW``): an old, possibly stolen
+    session cannot be used, and the user signs in at the provider again to continue.
+    """
+    if user.password_hash is not None:
+        if password and passwords.verify_password(user.password_hash, password):
+            return
+        reason = "bad_current_password"
+    elif session.created_at is not None and utcnow() - session.created_at <= REAUTH_WINDOW:
+        return
+    else:
+        reason = "sign_in_too_old"
+    audit.record(
+        db,
+        category="authentication",
+        action=action,
+        outcome="failure",
+        actor=actor,
+        resource_type="user",
+        resource_id=user.id,
+        details={"reason": reason},
+    )
+    await db.commit()
+    if reason == "bad_current_password":
+        raise ValidationFailed("Current password is incorrect.", code="invalid_current_password")
+    raise PermissionDenied(
+        "Sign in again with single sign-on, then repeat this step.",
+        code="reauthentication_required",
+    )
+
+
+async def mfa_setup(
+    db: AsyncSession, actor: Actor, user: User, session: Session, password: str | None
+) -> tuple[str, str]:
     if user.mfa_enabled:
         raise Conflict("MFA is already enabled.", code="mfa_already_enabled")
+    await reauthenticate(db, actor, user, session, password, action="auth.mfa_setup")
     secret = pyotp.random_base32()
     user.mfa_pending_secret_encrypted = crypto.encrypt(secret, purpose=MFA_PURPOSE)
     await db.commit()
@@ -391,11 +444,19 @@ async def mfa_setup(db: AsyncSession, actor: Actor, user: User) -> tuple[str, st
     return secret, uri
 
 
-async def mfa_enable(db: AsyncSession, actor: Actor, user: User, code: str) -> list[str]:
+async def mfa_enable(
+    db: AsyncSession,
+    actor: Actor,
+    user: User,
+    session: Session,
+    code: str,
+    password: str | None,
+) -> list[str]:
     if user.mfa_enabled:
         raise Conflict("MFA is already enabled.", code="mfa_already_enabled")
     if not user.mfa_pending_secret_encrypted:
         raise Conflict("Start MFA setup first.", code="mfa_setup_required")
+    await reauthenticate(db, actor, user, session, password, action="auth.mfa_enable")
     secret = crypto.decrypt(user.mfa_pending_secret_encrypted, purpose=MFA_PURPOSE)
     step = _match_totp_step(secret, code)
     if step is None:
@@ -429,14 +490,21 @@ async def mfa_enable(db: AsyncSession, actor: Actor, user: User, code: str) -> l
 
 
 async def regenerate_recovery_codes(
-    db: AsyncSession, actor: Actor, user: User, password: str, code: str
+    db: AsyncSession, actor: Actor, user: User, password: str | None, code: str
 ) -> list[str]:
-    """New recovery codes (old ones stop working). Needs the password and a current TOTP code."""
+    """New recovery codes (old ones stop working).
+
+    Local accounts: the password and a current TOTP code. SSO accounts have no VEXORA password,
+    so a current TOTP code or an unused recovery code stands in for it.
+    """
     if not user.mfa_enabled:
         raise Conflict("MFA is not enabled.", code="mfa_not_enabled")
-    if not passwords.verify_password(user.password_hash, password) or not _check_user_totp(
-        user, code
-    ):
+    if user.password_hash is not None:
+        ok = bool(password) and passwords.verify_password(user.password_hash, password or "")
+        ok = ok and await _check_user_totp(db, user, code)
+    else:
+        ok = await check_second_factor(db, user, code) is not None
+    if not ok:
         audit.record(
             db,
             category="authentication",
@@ -550,8 +618,16 @@ async def active_sessions(db: AsyncSession, user_id: uuid.UUID) -> list[Session]
 
 
 async def change_password(
-    db: AsyncSession, actor: Actor, user: User, session: Session, current: str, new: str
-) -> None:
+    db: AsyncSession,
+    actor: Actor,
+    user: User,
+    session: Session,
+    current: str,
+    new: str,
+    ctx: RequestContext | None = None,
+) -> IssuedSession:
+    """Change the password. Every other session is revoked and the current one is replaced by
+    a new token (returned), so a copy of the old cookie stops working too."""
     sec = (await settings_service.load(db)).security
     if not passwords.verify_password(user.password_hash, current):
         audit.record(
@@ -584,6 +660,18 @@ async def change_password(
     user.must_change_password = False
     user.password_changed_at = utcnow()
     revoked = await revoke_user_sessions(db, user.id, "password_changed", except_session=session.id)
+    # Rotate the current session token as well (same expiry, same MFA state).
+    session.revoked_at = utcnow()
+    session.revoked_reason = "password_changed_rotated"
+    issued = _new_session(
+        user,
+        ctx or actor.ctx,
+        remember_me=session.remember_me,
+        mfa_verified=session.mfa_verified,
+        expires_at=session.expires_at,
+        auth_method=session.auth_method or "password",
+    )
+    db.add(issued.session)
     audit.record(
         db,
         category="authentication",
@@ -591,6 +679,7 @@ async def change_password(
         actor=actor,
         resource_type="user",
         resource_id=user.id,
-        details={"other_sessions_revoked": revoked},
+        details={"other_sessions_revoked": revoked, "session_rotated": True},
     )
     await db.commit()
+    return issued

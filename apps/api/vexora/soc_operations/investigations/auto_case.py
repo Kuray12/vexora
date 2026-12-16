@@ -167,6 +167,55 @@ async def ensure_case(
     return case.id
 
 
+async def ensure_cases_per_asset(
+    db: AsyncSession,
+    alert_ids: list[uuid.UUID],
+    *,
+    origin: str,
+    reason: str,
+    actor: Actor | None = None,
+) -> list[uuid.UUID]:
+    """Analyst bulk "investigating": apply the single-alert rule to each alert, not one
+    ``ensure_case`` over the whole selection.
+
+    One call over unrelated alerts would pull all of them into whichever case holds any one
+    of them (and reopen an AI-concluded case with its verdict cleared), so changing a case's
+    membership would need only alerts.update. Here an alert already in a live case stays
+    where it is, and the others are grouped by asset: alerts of one asset join that asset's
+    recent case or open a new one together; alerts without an asset open one new case.
+    """
+    from vexora.soc_operations.alerts.models import Alert
+    from vexora.soc_operations.investigations.models import Investigation, InvestigationAlert
+
+    if not alert_ids or not await enabled(db):
+        return []
+    live = or_(
+        Investigation.status.in_(OPEN),
+        and_(Investigation.status == "concluded", Investigation.verdict_source == "ai"),
+    )
+    cased = set(
+        (
+            await db.scalars(
+                select(InvestigationAlert.alert_id)
+                .join(Investigation, Investigation.id == InvestigationAlert.investigation_id)
+                .where(InvestigationAlert.alert_id.in_(alert_ids), live)
+            )
+        ).all()
+    )
+    groups: dict[str | None, list[uuid.UUID]] = {}
+    for aid, asset in (
+        await db.execute(select(Alert.id, Alert.asset).where(Alert.id.in_(alert_ids)))
+    ).all():
+        if aid not in cased:
+            groups.setdefault(asset, []).append(aid)
+    out = []
+    for ids in groups.values():
+        cid = await ensure_case(db, ids, origin=origin, reason=reason, actor=actor)
+        if cid:
+            out.append(cid)
+    return out
+
+
 async def from_run(
     db: AsyncSession, run_id: uuid.UUID, agent_key: str, output: dict[str, Any]
 ) -> None:

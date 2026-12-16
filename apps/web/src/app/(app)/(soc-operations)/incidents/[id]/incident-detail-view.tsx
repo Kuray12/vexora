@@ -15,6 +15,7 @@ import { AlertStatusBadge, SeverityBadge } from "@/components/soc-operations/ale
 import { FormError } from "@/components/auth/form-bits"
 import { IncidentStatusBadge, PriorityBadge } from "@/components/soc-operations/incidents/incident-ui"
 import { InvestigationStatusBadge, VerdictBadge } from "@/components/soc-operations/investigations/badges"
+import { SlaTargets } from "@/components/soc-operations/sla/sla-ui"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -42,7 +43,7 @@ const STAGE_TIME: Partial<Record<IncidentStatus, keyof IncidentDetail>> = {
 const ENTRY_TEXT: Record<string, string> = {
   created: "raised the incident", linked: "linked evidence", escalation: "escalated", status_change: "changed the status",
   assignment: "changed the assignee", task_added: "added a task", task_status: "updated a task", note: "added a note",
-  evidence: "added evidence",
+  evidence: "added evidence", edited: "edited the incident details",
 }
 
 export function IncidentDetailView() {
@@ -117,7 +118,7 @@ export function IncidentDetailView() {
           <TabsList variant="line" className="h-auto min-h-10 w-full flex-wrap justify-start gap-4 border-b" data-testid="incident-tabs">
             <TabsTrigger value="overview" className="flex-none px-0.5">Overview</TabsTrigger>
             <TabsTrigger value="alerts" className="flex-none px-0.5">Alerts <Count n={inc.alerts.length} /></TabsTrigger>
-            <TabsTrigger value="response" className="flex-none px-0.5">Response actions <Count n={inc.response_actions_total} /></TabsTrigger>
+            <TabsTrigger value="response" className="flex-none px-0.5">Response actions {!inc.response_actions_restricted && <Count n={inc.response_actions_total} />}</TabsTrigger>
             <TabsTrigger value="evidence" className="flex-none px-0.5">Evidence <Count n={inc.evidence.length} /></TabsTrigger>
           </TabsList>
 
@@ -133,8 +134,9 @@ export function IncidentDetailView() {
             </Panel>
             {(inc.kill_chain.steps.length > 0 || inc.mitre_techniques.length > 0) && <AttackProgression inc={inc} />}
             <TasksPanel inc={inc} canEdit={update} onDone={refresh} />
-            <Panel title="Linked investigations" actions={<Count n={inc.investigations.length} />} bodyClassName="p-0">
-              {inc.investigations.length === 0 ? <Empty icon={Search} text="No investigation is linked to this incident." /> : (
+            <Panel title="Linked investigations" actions={inc.investigations_restricted ? undefined : <Count n={inc.investigations.length} />} bodyClassName="p-0">
+              {inc.investigations_restricted ? <Empty icon={Search} text="Linked investigations are hidden: viewing them requires the investigation.read permission." />
+                : inc.investigations.length === 0 ? <Empty icon={Search} text="No investigation is linked to this incident." /> : (
                 <ul className="divide-y">
                   {inc.investigations.map((v) => (
                     <li key={v.id} className="px-4 py-3.5">
@@ -153,7 +155,7 @@ export function IncidentDetailView() {
 
           <TabsContent value="alerts">
             <Panel title="Alerts" description="Directly linked or from linked investigations" actions={<Count n={inc.alerts.length} />} bodyClassName="p-0">
-              {inc.alerts.length === 0 ? <Empty icon={AlertTriangle} text="No alert is linked to this incident." /> : (
+              {inc.alerts_restricted ? <Empty icon={AlertTriangle} text="Alerts are hidden: viewing them requires the alerts.read permission." /> : inc.alerts.length === 0 ? <Empty icon={AlertTriangle} text="No alert is linked to this incident." /> : (
                 <table className="w-full text-xs">
                   <thead className="border-b bg-muted/30 text-left text-xs text-muted-foreground">
                     <tr><th className="px-4 py-2 font-medium">Severity</th><th className="py-2 font-medium">Alert</th><th className="hidden py-2 font-medium md:table-cell">Asset</th><th className="py-2 font-medium">Status</th><th className="px-4 py-2 text-right font-medium">Event time</th></tr>
@@ -184,6 +186,11 @@ export function IncidentDetailView() {
         </Tabs>
 
         <aside className="flex flex-col gap-5">
+          {inc.sla && (
+            <Panel title="Service levels" description={`${inc.priority} targets, from when it was opened`}>
+              <SlaTargets sla={inc.sla} />
+            </Panel>
+          )}
           <DetailsPanel inc={inc} />
           <EntitiesPanel inc={inc} />
           <ActivityPanel inc={inc} canNote={update} onDone={refresh} />
@@ -260,11 +267,11 @@ function SignalStrip({ inc, age }: { inc: IncidentDetail; age: number }) {
         <StackBar parts={bySev} />
       </Signal>
       <Signal label="Entities" value={inc.entities.length} sub={types.map((t) => `${inc.entities.filter((e) => e.type === t).length} ${t}`).join(" · ") || "none"} />
-      <Signal label="Response" value={<>{ok}<span className="text-sm font-medium text-muted-foreground"> succeeded</span></>}
+      {inc.response_actions_restricted ? <Signal label="Response" value="—" sub="requires a response permission" /> : <Signal label="Response" value={<>{ok}<span className="text-sm font-medium text-muted-foreground"> succeeded</span></>}
         sub={inc.response_actions_total ? `${failed.toLocaleString()} failed of ${inc.response_actions_total.toLocaleString()} attempts` : "no action requested"}>
         <StackBar parts={[{ key: "ok", n: ok, className: "bg-sev-low", label: "succeeded" }, { key: "failed", n: failed, className: "bg-sev-critical", label: "failed" },
           { key: "other", n: Math.max(0, inc.response_actions_total - ok - failed), className: "bg-sev-medium", label: "pending or other" }]} />
-      </Signal>
+      </Signal>}
       <Signal label="Tasks" value={<>{done}<span className="text-sm font-medium text-muted-foreground">/{tasks.length}</span></>} sub={tasks.length ? `${tasks.length - done} open` : "no task yet"}>
         <div className="h-1.5 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary" style={{ width: `${tasks.length ? (done / tasks.length) * 100 : 0}%` }} /></div>
       </Signal>
@@ -503,6 +510,9 @@ function ResponseActions({ inc }: { inc: IncidentDetail }) {
   const sum = (k: "failed" | "succeeded" | "pending") => groups.reduce((x, g) => x + g[k], 0)
   const visible = filter === "all" ? groups : groups.filter((g) => g[filter] > 0)
 
+  if (inc.response_actions_restricted) {
+    return <Panel title="Response actions"><Empty icon={Zap} text="Response actions are hidden: viewing them requires a response permission (request, approve or execute)." /></Panel>
+  }
   if (groups.length === 0) {
     return <Panel title="Response actions"><Empty icon={Zap} text="No response action was requested for this incident's alerts." /></Panel>
   }

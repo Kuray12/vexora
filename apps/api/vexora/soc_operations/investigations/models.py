@@ -82,6 +82,9 @@ class Investigation(UUIDPrimaryKey, Timestamps, Base):
     )
     concluded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # SLA: due time of the verdict (vexora.soc_operations.sla); NULL = not tracked.
+    sla_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    sla_notified: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
 
 
 class InvestigationAlert(Base):

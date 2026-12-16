@@ -23,6 +23,22 @@ MAX_ROWS = 500
 STORE_ROWS = 200
 STORE_DOC_BYTES = 8000
 INDEX_RE = re.compile(r"^[a-z0-9.*_\-,:]+$")
+
+
+def valid_index(idx: str | None) -> bool:
+    """Index pattern(s), comma separated. No part may be empty or start with '.': that
+    excludes the '.'/'..' path segments (the index becomes a URL path segment) and hidden
+    system indices. A ':' qualifier (cross-cluster) is checked on the part after it too.
+    """
+    if not idx or not INDEX_RE.match(idx):
+        return False
+    for part in idx.split(","):
+        for name in (part, part.rsplit(":", 1)[-1]):
+            if not name or name.startswith("."):
+                return False
+    return True
+
+
 LANG = {
     "wazuh": "lucene",
     "elastic": "lucene",
@@ -94,7 +110,7 @@ async def run(
     lang = language_of(c)
     if lang == "lucene":
         idx = index or cfg.index_pattern
-        if not INDEX_RE.match(idx):
+        if not valid_index(idx):
             raise ConnectorError("invalid index pattern")
         tf = cfg.time_field
         body = {
@@ -158,7 +174,7 @@ async def run(
         from vexora.threat_intelligence.detection.executors import splunk_index_clause
 
         idx = index or adapter.index
-        if not INDEX_RE.match(idx):
+        if not valid_index(idx):
             raise ConnectorError("invalid index")
         search = (
             f"search {splunk_index_clause(idx)} earliest={int(start.timestamp())} "

@@ -501,7 +501,30 @@ def _join(queries: list[Any]) -> str:
     return " OR ".join(f"({x})" for x in queries) if len(queries) > 1 else str(queries[0])
 
 
-_SPL_QUOTED = re.compile(r'"(?:[^"\\]|\\.)*"')
+def _spl_bare(q: str) -> str | None:
+    """``q`` without its double-quoted spans; None when the quoting is ambiguous.
+
+    Single quotes do not protect a pipe in SPL. A backslash outside a quoted span (``\\"``:
+    literal quote or start of a span?) or an unterminated quote could make this check and
+    Splunk see different pipeline boundaries, so such strings are not plain searches.
+    """
+    out: list[str] = []
+    i, n = 0, len(q)
+    while i < n:
+        c = q[i]
+        if c == "\\":
+            return None
+        if c == '"':
+            j = i + 1
+            while j < n and q[j] != '"':
+                j += 2 if q[j] == "\\" else 1
+            if j >= n:
+                return None
+            i = j + 1
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out)
 
 
 def spl_is_plain_search(q: str) -> bool:
@@ -510,8 +533,8 @@ def spl_is_plain_search(q: str) -> bool:
     Pipes can run commands that write or send data (outputlookup, sendemail, collect...).
     VEXORA only appends its own `| head`, so generated rules must not contain any.
     """
-    bare = _SPL_QUOTED.sub("", q)  # single quotes do not protect a pipe in SPL
-    return not any(ch in bare for ch in "|[]`")
+    bare = _spl_bare(q)
+    return bare is not None and not any(ch in bare for ch in "|[]`")
 
 
 _KQL_TABLE = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)")

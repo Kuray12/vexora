@@ -31,6 +31,7 @@ import base64
 import hashlib
 import json
 import os
+import posixpath
 import re
 import shutil
 import subprocess
@@ -62,9 +63,17 @@ GIT_BRANCH = os.environ.get("VEXORA_UPDATE_BRANCH", "main")
 GIT_CHECK_EVERY = int(os.environ.get("VEXORA_GIT_CHECK_MINUTES", "30")) * 60
 SSH_DIR = Path(os.environ.get("GIT_SSH_DIR", "/host-ssh"))
 SSH_KEY = os.environ.get("VEXORA_GIT_SSH_KEY", "vexora_deploy")
+# Opt-in: an ssh-keygen "allowed signers" file (e.g. /host-ssh/allowed_signers). When set,
+# every commit an update would fast-forward over must carry a valid SSH signature by one of
+# those keys (git verify-commit), and only then may auto_install='all' apply it unattended.
+GIT_ALLOWED_SIGNERS = os.environ.get("VEXORA_GIT_ALLOWED_SIGNERS", "").strip()
+MAX_VERIFY_COMMITS = 500
 OPTIONAL_SERVICES = ("syslog", "sandbox")  # recreated too when they run (they use the api image)
 SHA = re.compile(r"^[0-9a-f]{40}$")
 SEMVER = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$")
+DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
+# configured update channel (carried in the job) -> signed manifest channels it may install
+CHANNEL_ACCEPTS = {"stable": {"stable"}, "beta": {"stable", "beta"}}
 
 Runner = Callable[[list[str]], tuple[int, str]]
 
@@ -143,8 +152,14 @@ def trusted_keys() -> dict[str, Ed25519PublicKey]:
     return out
 
 
-def verify(signed: dict[str, Any], keys: dict[str, Ed25519PublicKey]) -> dict[str, Any]:
-    """Independent re-verification (the updater does not trust the API's check)."""
+def verify(
+    signed: dict[str, Any], keys: dict[str, Ed25519PublicKey], channel: str | None = "stable"
+) -> dict[str, Any]:
+    """Independent re-verification (the updater does not trust the API's check).
+
+    ``channel`` is the installation's update channel from the job (a job without one is
+    treated as stable, the strictest); the *signed* manifest channel must be accepted on it.
+    """
     m, sig, kid = signed.get("manifest"), signed.get("signature"), signed.get("key_id")
     if not isinstance(m, dict) or kid not in keys:
         raise UpdateFailed("release is not signed by a trusted key")
@@ -155,6 +170,12 @@ def verify(signed: dict[str, Any], keys: dict[str, Ed25519PublicKey]) -> dict[st
         raise UpdateFailed("release signature is invalid") from exc
     if m.get("product") != "vexora" or not SEMVER.match(str(m.get("version"))):
         raise UpdateFailed("not a VEXORA release")
+    rel_channel = m.get("channel", "stable")
+    if rel_channel not in CHANNEL_ACCEPTS.get(channel or "stable", set()):
+        raise UpdateFailed(
+            f"release is signed for the {rel_channel} channel, not for this "
+            f"installation's {channel or 'stable'} channel"
+        )
     for name in ("api", "web"):
         img = (m.get("images") or {}).get(name) or {}
         if not re.match(r"^sha256:[0-9a-f]{64}$", str(img.get("id"))) or not img.get("ref"):
@@ -192,23 +213,201 @@ def env_value(lines: list[str], key: str) -> str | None:
 # --------------------------------------------------------------------------- job
 
 
-def bundle_configs(images_tar: Path) -> dict[str, str]:
-    """``docker save`` archive -> {tag: config digest}, from its manifest.json.
+# Keys docker / containerd read from the archive metadata. Go's encoding/json matches keys
+# case-insensitively and keeps the last duplicate, Python is exact and also keeps the last:
+# any key that differs from these only by case, or any duplicate key, is refused so that
+# both parsers necessarily see the same document.
+DOCKER_KEYS = frozenset({"Config", "RepoTags", "Layers", "LayerSources", "Parent"})
+OCI_KEYS = frozenset(
+    {
+        "schemaVersion",
+        "mediaType",
+        "manifests",
+        "config",
+        "layers",
+        "digest",
+        "size",
+        "annotations",
+        "platform",
+        "subject",
+        "artifactType",
+        "urls",
+        "data",
+    }
+)
+NAME_ANNOTATION = "io.containerd.image.name"
+REF_ANNOTATION = "org.opencontainers.image.ref.name"
 
-    The config blob is hashed here as well, so the digest is computed, not trusted.
+
+def normalize_ref(ref: str) -> str:
+    """Fully qualified image reference (docker.io/library/x:latest style) for comparisons."""
+    ref = ref.strip()
+    first, _, rest = ref.partition("/")
+    if not rest or ("." not in first and ":" not in first and first != "localhost"):
+        ref = "docker.io/" + ref
+        first, _, rest = ref.partition("/")
+    if first == "docker.io" and "/" not in rest:
+        ref = f"docker.io/library/{rest}"
+    last = ref.rsplit("/", 1)[1]
+    return ref if (":" in last or "@" in last) else ref + ":latest"
+
+
+def strict_json(data: bytes, canonical: frozenset[str] = frozenset()) -> Any:
+    lowered = {k.lower(): k for k in canonical}
+
+    def hook(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        seen: set[str] = set()
+        for k, v in pairs:
+            if k.lower() in seen:
+                raise UpdateFailed(f"bundle metadata repeats the key {k[:40]!r}")
+            if k.lower() in lowered and lowered[k.lower()] != k:
+                raise UpdateFailed(f"bundle metadata has a non-canonical key {k[:40]!r}")
+            seen.add(k.lower())
+            out[k] = v
+        return out
+
+    try:
+        return json.loads(data, object_pairs_hook=hook)
+    except ValueError as exc:
+        raise UpdateFailed("bundle metadata is not valid JSON") from exc
+
+
+def verify_bundle(images_tar: Path, signed: dict[str, str]) -> dict[str, set[str]]:
+    """Check a ``docker save`` archive against the signed images, before ``docker load``.
+
+    ``signed`` maps each signed image ref to its signed config digest. The archive must hold
+    exactly those images, each under exactly one (signed) tag, in manifest.json and, when
+    present, in index.json / repositories; every config and manifest blob is hashed here.
+
+    Returns {ref: image IDs the daemon may report for it after the load}: the signed config
+    digest (classic image store) plus the bundle's manifest/index digests that were verified
+    to resolve to that config (containerd image store).
     """
-    out: dict[str, str] = {}
-    with tarfile.open(images_tar) as tar:
-        f = tar.extractfile("manifest.json")
-        entries = json.loads(f.read()) if f else []
-        for e in entries:
-            cfg = tar.extractfile(e["Config"])
-            if cfg is None:
+    want = {normalize_ref(r): r for r in signed}
+    accept: dict[str, set[str]] = {r: {d} for r, d in signed.items()}
+
+    def signed_ref(name: Any) -> str:
+        key = normalize_ref(name) if isinstance(name, str) and name.strip() else ""
+        if key not in want:
+            raise UpdateFailed(
+                f"bundle contains an image that is not part of the signed release "
+                f"({str(name)[:100]})"
+            )
+        return want[key]
+
+    with tarfile.open(images_tar, "r:") as tar:  # `docker save` output is never compressed
+        files: dict[str, tarfile.TarInfo] = {}
+        for member in tar.getmembers():
+            name = posixpath.normpath(member.name)
+            if name.startswith(("/", "../")) or name == "..":
+                raise UpdateFailed(f"bundle has an unsafe path {member.name[:100]!r}")
+            if member.isdir():
                 continue
-            digest = "sha256:" + hashlib.sha256(cfg.read()).hexdigest()
-            for tag in e.get("RepoTags") or []:
-                out[tag] = digest
-    return out
+            if name in files:  # docker extracts the archive: the later copy would win
+                raise UpdateFailed(f"bundle contains {name[:100]!r} twice")
+            files[name] = member
+
+        def read(path: str) -> bytes:
+            member = files.get(posixpath.normpath(path or "-"))
+            f = tar.extractfile(member) if member is not None and member.isfile() else None
+            if f is None:
+                raise UpdateFailed(f"bundle is missing {path[:100]!r}")
+            return f.read()
+
+        def blob(digest: Any) -> bytes | None:
+            if not isinstance(digest, str) or not DIGEST.match(digest):
+                raise UpdateFailed("bundle index has an invalid digest")
+            path = "blobs/sha256/" + digest.split(":", 1)[1]
+            if path not in files:
+                return None
+            data = read(path)
+            if "sha256:" + hashlib.sha256(data).hexdigest() != digest:
+                raise UpdateFailed(f"bundle blob {digest[:19]} does not match its digest")
+            return data
+
+        def configs(digest: str, depth: int = 0) -> set[str]:
+            """Config digests a manifest / index resolves to (missing platforms skipped)."""
+            data = blob(digest)
+            if data is None or depth > 2:
+                raise UpdateFailed(f"bundle is missing the manifest {digest[:19]}")
+            doc = strict_json(data, OCI_KEYS)
+            if not isinstance(doc, dict):
+                raise UpdateFailed("bundle manifest is not a JSON object")
+            if isinstance(doc.get("config"), dict):
+                cfg = doc["config"].get("digest")
+                if blob(cfg) is None:
+                    raise UpdateFailed(f"bundle is missing the config {str(cfg)[:19]}")
+                return {cfg}
+            found: set[str] = set()
+            for d in doc.get("manifests") or []:
+                if not isinstance(d, dict):
+                    raise UpdateFailed("bundle index entry is not a JSON object")
+                if (d.get("platform") or {}).get("os") == "unknown":
+                    continue  # build attestation, never run
+                if blob(d.get("digest")) is not None:
+                    found |= configs(d["digest"], depth + 1)
+            return found
+
+        entries = strict_json(read("manifest.json"), DOCKER_KEYS)
+        if not isinstance(entries, list) or not entries or len(entries) > len(signed):
+            raise UpdateFailed("bundle manifest.json must list exactly the signed images")
+        seen: set[str] = set()
+        for e in entries:
+            tags = e.get("RepoTags") if isinstance(e, dict) else None
+            if not isinstance(tags, list) or len(tags) != 1:
+                raise UpdateFailed("each image in the bundle must carry exactly one tag")
+            ref = signed_ref(tags[0])
+            if ref in seen:
+                raise UpdateFailed(f"bundle lists {ref} twice")
+            seen.add(ref)
+            config = read(str(e.get("Config") or ""))
+            if "sha256:" + hashlib.sha256(config).hexdigest() != signed[ref]:
+                raise UpdateFailed(f"{ref} in the bundle does not match the signature")
+        if seen != set(signed):
+            missing = ", ".join(sorted(set(signed) - seen))
+            raise UpdateFailed(f"bundle does not contain the signed image(s) {missing}")
+
+        if "repositories" in files:  # legacy metadata: may only name signed tags
+            repos = strict_json(read("repositories"))
+            if not isinstance(repos, dict):
+                raise UpdateFailed("bundle repositories file is not a JSON object")
+            for repo, tags in repos.items():
+                for tag in tags if isinstance(tags, dict) else {"": None}:
+                    signed_ref(f"{repo}:{tag}")
+
+        if "index.json" in files:  # OCI layout, used by the containerd image store
+            index = strict_json(read("index.json"), OCI_KEYS)
+            descriptors = index.get("manifests") if isinstance(index, dict) else None
+            if not isinstance(descriptors, list):
+                raise UpdateFailed("bundle index.json has no manifests")
+            for d in descriptors:
+                ann = (d.get("annotations") if isinstance(d, dict) else None) or {}
+                name, short = ann.get(NAME_ANNOTATION), ann.get(REF_ANNOTATION)
+                if not isinstance(name, str) and isinstance(short, str) and "/" in short:
+                    name = short
+                if not isinstance(name, str):
+                    raise UpdateFailed("bundle index.json has an image without a name")
+                ref = signed_ref(name)
+                if isinstance(short, str) and short != normalize_ref(ref).rsplit(":", 1)[1]:
+                    if "/" not in short or signed_ref(short) != ref:
+                        raise UpdateFailed(f"bundle index.json names {ref} inconsistently")
+                if configs(d.get("digest")) != {signed[ref]}:
+                    raise UpdateFailed(f"{ref} in the bundle index does not match the signature")
+                accept[ref].add(d["digest"])
+    return accept
+
+
+def loaded_refs(output: str) -> tuple[list[str], list[str]]:
+    """(``Loaded image:`` refs, ``Loaded image ID:`` IDs) from ``docker load`` output."""
+    refs, ids = [], []
+    for line in output.splitlines():
+        line = line.strip()
+        if line.startswith("Loaded image ID:"):
+            ids.append(line.split(":", 1)[1].strip())
+        elif line.startswith("Loaded image:"):
+            refs.append(line.split(":", 1)[1].strip())
+    return refs, ids
 
 
 class Job:
@@ -286,7 +485,7 @@ class Job:
             if "@" in e and (e.split("@", 1)[0] == repo or repo.endswith("/" + e.split("@", 1)[0]))
         ]
 
-    def matches(self, ref: str, signed: str, offline: dict[str, str]) -> bool:
+    def matches(self, ref: str, signed: str, offline: dict[str, set[str]]) -> bool:
         """True when the local image for ``ref`` is the one whose config digest was signed."""
         local = self.image_id(ref)
         if local is None:
@@ -294,7 +493,9 @@ class Job:
         if local == signed:
             return True
         if offline:
-            return offline.get(ref) == signed  # bundle verified before `docker load`
+            # the daemon's post-load image ID must be a digest hashed from the bundle and
+            # verified to resolve to the signed config (never the pre-load parse alone)
+            return local in offline.get(ref, set())
         repo = ref.rsplit(":", 1)[0] if ref.rfind(":") > ref.rfind("/") else ref
         return any(signed in self.config_digests(f"{repo}@{d}") for d in self.repo_digests(ref))
 
@@ -343,8 +544,8 @@ class Job:
         dump: Path | None = None
         migrated = False
         try:
-            m = verify(self.job["release"], trusted_keys())
-            current = env_value(before, "VEXORA_VERSION") or "0.0.0"
+            m = verify(self.job["release"], trusted_keys(), self.job.get("channel"))
+            current = self.current_version(before)
             if parse(m["version"]) <= parse(current):
                 raise UpdateFailed(f"{m['version']} is not newer than {current}")
             if parse(m.get("min_upgrade_from", "0.0.0")) > parse(current):
@@ -353,16 +554,11 @@ class Job:
             self.preflight()
 
             images = m["images"]
-            offline: dict[str, str] = {}
+            offline: dict[str, set[str]] = {}
             if self.job.get("source") == "offline":
-                bundle = UPDATES / "bundles" / str(self.job.get("bundle"))
-                cmd, offline = self._load_bundle(bundle)
-                for name, img in images.items():
-                    if offline.get(img["ref"]) != img["id"]:
-                        raise UpdateFailed(
-                            f"{name} image in the bundle does not match the signature"
-                        )
-                self.must("load images", cmd)
+                bundle = UPDATES / "bundles" / Path(str(self.job.get("bundle"))).name
+                cmd, offline = self._load_bundle(bundle, images)
+                self._check_loaded(self.must("load images", cmd), offline)
             local_ids: dict[str, str] = {}
             for name, img in images.items():
                 if not self.matches(img["ref"], img["id"], offline):
@@ -403,16 +599,83 @@ class Job:
             self.state |= {"state": "failed", "finished_at": now(), "error": str(exc)}
             self.save()
             return self.state
+        finally:
+            self._cleanup_bundle()
 
-    def _load_bundle(self, bundle: Path) -> tuple[list[str], dict[str, str]]:
-        """Extract images.tar and read each tag's config digest from it (before loading)."""
+    def current_version(self, env: list[str]) -> str:
+        """The newest of every version the installation reports: .env VEXORA_VERSION, the
+        version the running API image reports, and the job's from_version. Taking the newest
+        only makes the downgrade / upgrade-path checks stricter. Refuses when none is known
+        (never assumes 0.0.0, which would let any signed release be installed over it)."""
+        found = [
+            v.strip().removesuffix("-dev")
+            for v in (
+                env_value(env, "VEXORA_VERSION"),
+                self.running_version(),
+                str(self.job.get("from_version") or ""),
+            )
+            if v
+        ]
+        known = [v for v in found if SEMVER.match(v)]
+        if not known:
+            raise UpdateFailed(
+                "the running version is unknown (no VEXORA_VERSION in .env and the API did "
+                "not report one); refusing to update"
+            )
+        return max(known, key=parse)
+
+    def running_version(self) -> str | None:
+        """vexora.__version__ inside the running API container (None when unavailable)."""
+        rc, out = self.run(
+            compose("exec", "-T", "api", "python", "-c", "import vexora; print(vexora.__version__)")
+        )
+        lines = out.strip().splitlines() if rc == 0 else []
+        v = lines[-1].strip().removesuffix("-dev") if lines else ""
+        return v if SEMVER.match(v) else None
+
+    def _cleanup_bundle(self) -> None:
+        """An offline bundle (up to 8 GB) and its extracted images.tar are deleted after the
+        job, success or failure: the images are in the Docker store by then, and a failed
+        bundle has to be uploaded again anyway."""
+        if self.job.get("source") != "offline" or not self.job.get("bundle"):
+            return
+        bundle = UPDATES / "bundles" / Path(str(self.job["bundle"])).name
+        for f in (bundle, bundle.with_name(f"{bundle.stem}-images.tar")):
+            try:
+                f.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+    def _check_loaded(self, output: str, offline: dict[str, set[str]]) -> None:
+        """What the daemon reports loading must be signed refs / verified digests only."""
+        want = {normalize_ref(r) for r in offline}
+        ids = set().union(*offline.values()) if offline else set()
+        refs, loaded_ids = loaded_refs(output)
+        extra = [r for r in refs if normalize_ref(r) not in want]
+        for ref in extra:  # never leave an unsigned tag behind for a later `compose up`
+            self.run(["docker", "image", "rm", "--no-prune", ref])
+        if extra:
+            raise UpdateFailed(f"the bundle loaded unsigned image tags: {', '.join(extra)[:300]}")
+        bad = [i for i in loaded_ids if i not in ids]
+        if bad:
+            raise UpdateFailed(f"the bundle loaded unsigned images: {', '.join(bad)[:300]}")
+
+    def _load_bundle(
+        self, bundle: Path, images: dict[str, dict[str, str]]
+    ) -> tuple[list[str], dict[str, set[str]]]:
+        """Extract images.tar and verify it against the signed images (before loading)."""
         target = UPDATES / "bundles" / f"{bundle.stem}-images.tar"
-        with tarfile.open(bundle) as tar:
+        with tarfile.open(bundle, "r:") as tar:  # uncompressed only: no decompression bomb
             member = tar.getmember("images.tar")
             with tar.extractfile(member) as src, target.open("wb") as dst:  # type: ignore[union-attr]
                 while chunk := src.read(8 * 1024 * 1024):
                     dst.write(chunk)
-        return ["docker", "load", "-i", str(target)], bundle_configs(target)
+        try:
+            accept = verify_bundle(target, {i["ref"]: i["id"] for i in images.values()})
+        except (UpdateFailed, tarfile.TarError, OSError) as exc:
+            target.unlink(missing_ok=True)
+            raise UpdateFailed(f"offline bundle rejected: {exc}") from exc
+        return ["docker", "load", "-i", str(target)], accept
 
     def _backup(self, current: str) -> Path:
         d = UPDATES / "backups"
@@ -558,6 +821,31 @@ def _commit(ref: str) -> dict[str, Any]:
     }
 
 
+def verify_signatures(base: str, target: str) -> str:
+    """Check the signature of every commit in base..target against the allowed signers.
+
+    Returns "not_configured" when no allowed-signers file is configured (opt-in), or
+    "verified"; raises UpdateFailed when the file is configured but missing, or any commit
+    is unsigned / signed by a key that is not allowed.
+    """
+    if not GIT_ALLOWED_SIGNERS:
+        return "not_configured"
+    signers = Path(GIT_ALLOWED_SIGNERS)
+    if not signers.is_file():
+        raise UpdateFailed(f"allowed signers file {GIT_ALLOWED_SIGNERS} not found")
+    rc, out = git("rev-list", f"--max-count={MAX_VERIFY_COMMITS + 1}", f"{base}..{target}")
+    shas = out.split() if rc == 0 else []
+    if rc != 0 or len(shas) > MAX_VERIFY_COMMITS:
+        raise UpdateFailed("cannot list the commits to verify")
+    for sha in shas:
+        if not SHA.match(sha):
+            raise UpdateFailed("cannot list the commits to verify")
+        rc, _ = git("-c", f"gpg.ssh.allowedSignersFile={signers}", "verify-commit", sha)
+        if rc != 0:
+            raise UpdateFailed(f"commit {sha[:10]} is not signed by an allowed signer")
+    return "verified"
+
+
 def dirty_files() -> list[str]:
     # --no-optional-locks: a status check never takes index.lock (no clash with host git)
     rc, out = git("--no-optional-locks", "status", "--porcelain", "--untracked-files=no")
@@ -591,6 +879,15 @@ def git_check(fetch: bool = True) -> dict[str, Any]:
             if ln.strip()
         ]
         out["dirty"] = dirty_files()
+        try:  # shown in the UI; auto_install='all' applies only "verified" updates
+            out["signatures"] = (
+                verify_signatures("HEAD", upstream) if out["behind"] else "not_configured"
+            )
+            if not out["behind"] and GIT_ALLOWED_SIGNERS:
+                out["signatures"] = "verified"  # nothing pending
+        except UpdateFailed as exc:
+            out["signatures"] = "unverified"
+            out["signature_error"] = sanitize(str(exc))
     except (UpdateFailed, ValueError, OSError) as exc:
         out["error"] = sanitize(str(exc))
     UPDATES.mkdir(parents=True, exist_ok=True)
@@ -652,6 +949,14 @@ class GitJob(Job):
                 True,
                 f"{prev[:10]} -> {target[:10]}, {n.strip()} commit(s), "
                 "fast-forward, clean checkout",
+            )
+            sig = verify_signatures(prev, target)
+            self.step(
+                "signatures",
+                True,
+                "every commit is signed by an allowed signer"
+                if sig == "verified"
+                else "signature verification not configured (VEXORA_GIT_ALLOWED_SIGNERS)",
             )
             self.preflight()
             services += self.running_optional()

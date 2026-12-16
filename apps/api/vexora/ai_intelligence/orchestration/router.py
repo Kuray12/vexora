@@ -53,6 +53,7 @@ class StepOut(BaseModel):
     max_attempts: int
     timeout_seconds: int
     output: dict[str, Any] | None
+    output_redacted: bool = False
     started_at: datetime | None
     finished_at: datetime | None
 
@@ -83,6 +84,7 @@ class RunSummaryOut(BaseModel):
     agents: list[str]
     created_at: datetime
     finished_at: datetime | None
+    trigger_redacted: bool = False
 
 
 class RunDetailOut(RunSummaryOut):
@@ -116,12 +118,83 @@ def _names() -> dict[str, str]:
     return {a.key: a.name for a in agent_mod.AGENTS}
 
 
-def run_summary(r: OrchestrationRun) -> RunSummaryOut:
+# --------------------------------------------------------------------------- #
+# Source-data gating. Runs copy SOC data (alert titles and entities, triage and
+# investigation results) out of the modules that own it; ai.read covers only the
+# operational view, so the copies stay behind the owning module's permission.
+# --------------------------------------------------------------------------- #
+
+# Trigger kind -> permission needed to see the trigger's title, refs and entities.
+TRIGGER_PERMISSION: dict[str, str | None] = {
+    "security_alert": "alerts.read",
+    "assessment_request": "alerts.read",
+    "threat_intel": "threat_intel.read",
+    "vulnerability": "vulnerabilities.read",
+    "detection_quality": "detection.read",
+    "scheduled_operation": None,  # operation metadata only
+}
+# Agent -> permission needed to see its step output (on top of the trigger's).
+AGENT_OUTPUT_PERMISSION: dict[str, str] = {
+    "triage_analyst": "alerts.read",
+    "investigation_analyst": "investigation.read",
+    "forensic_analyst": "investigation.read",
+    "incident_responder": "incidents.read",
+    "threat_hunter": "threat_hunting.execute",
+    "malware_analyst": "threat_intel.read",
+    "threat_intel_analyst": "threat_intel.read",
+    "detection_engineer": "detection.read",
+    "vulnerability_analyst": "vulnerabilities.read",
+    "reporting_analyst": "reports.read",
+}
+# Trigger fields that are classification metadata, not source data.
+_TRIGGER_META = ("kind", "category", "source_severity", "asset_criticality", "signals", "source")
+
+
+def _trigger_visible(trigger: dict[str, Any], perms: frozenset[str]) -> bool:
+    kind = trigger.get("kind")
+    if kind not in TRIGGER_PERMISSION:
+        return False  # unknown kind: fail closed
+    need = TRIGGER_PERMISSION[kind]
+    return need is None or need in perms
+
+
+def _output_visible(trigger: dict[str, Any], agent_key: str, perms: frozenset[str]) -> bool:
+    need = AGENT_OUTPUT_PERMISSION.get(agent_key)
+    return need is not None and need in perms and _trigger_visible(trigger, perms)
+
+
+def _redacted_trigger(trigger: dict[str, Any]) -> dict[str, Any]:
+    keep = (
+        (*_TRIGGER_META, "operation")
+        if trigger.get("kind") == "scheduled_operation"
+        else (_TRIGGER_META)
+    )
+    return {k: trigger[k] for k in keep if k in trigger} | {"redacted": True}
+
+
+def _event_out(
+    e: OrchestrationEvent, trigger: dict[str, Any], agents: dict[int, str], perms: frozenset[str]
+) -> EventOut:
+    out = EventOut.model_validate(e, from_attributes=True)
+    if e.step_seq is None:
+        visible = _trigger_visible(trigger, perms)
+    else:
+        agent = agents.get(e.step_seq)
+        visible = agent is not None and _output_visible(trigger, agent, perms)
+    if not visible:
+        out.data = {"redacted": True} if e.data else {}
+    return out
+
+
+def run_summary(r: OrchestrationRun, perms: frozenset[str] | None = None) -> RunSummaryOut:
+    """perms=None: internal caller with full access (e.g. the run's own submitter)."""
     names = _names()
+    shown = perms is None or _trigger_visible(r.trigger, perms)
     return RunSummaryOut(
         id=r.id,
         trigger_type=r.trigger_type,
-        title=r.trigger.get("title") or r.event_class,
+        title=(r.trigger.get("title") if shown else None) or r.event_class,
+        trigger_redacted=not shown,
         source=r.trigger.get("source", ""),
         event_class=r.event_class,
         priority=r.priority,
@@ -141,7 +214,9 @@ def run_summary(r: OrchestrationRun) -> RunSummaryOut:
     )
 
 
-async def run_detail(db: AsyncSession, run_id: uuid.UUID) -> RunDetailOut:
+async def run_detail(
+    db: AsyncSession, run_id: uuid.UUID, perms: frozenset[str] | None = None
+) -> RunDetailOut:
     r = await db.scalar(
         select(OrchestrationRun)
         .where(OrchestrationRun.id == run_id)
@@ -165,10 +240,15 @@ async def run_detail(db: AsyncSession, run_id: uuid.UUID) -> RunDetailOut:
         )
     ).all()
     names = _names()
-    base = run_summary(r)
+    base = run_summary(r, perms)
+    agents = {s.seq: s.agent_key for s in steps}
+
+    def show_output(agent_key: str) -> bool:
+        return perms is None or _output_visible(r.trigger, agent_key, perms)
+
     return RunDetailOut(
         **base.model_dump(),
-        trigger=r.trigger,
+        trigger=r.trigger if not base.trigger_redacted else _redacted_trigger(r.trigger),
         classification=r.classification,
         escalation_reason=r.escalation_reason,
         summary=r.summary,
@@ -187,13 +267,19 @@ async def run_detail(db: AsyncSession, run_id: uuid.UUID) -> RunDetailOut:
                 attempts=s.attempts,
                 max_attempts=s.max_attempts,
                 timeout_seconds=s.timeout_seconds,
-                output=s.output,
+                output=s.output if show_output(s.agent_key) else None,
+                output_redacted=s.output is not None and not show_output(s.agent_key),
                 started_at=s.started_at,
                 finished_at=s.finished_at,
             )
             for s in steps
         ],
-        events=[EventOut.model_validate(e, from_attributes=True) for e in events],
+        events=[
+            EventOut.model_validate(e, from_attributes=True)
+            if perms is None
+            else _event_out(e, r.trigger, agents, perms)
+            for e in events
+        ],
     )
 
 
@@ -323,7 +409,7 @@ async def submit_run(
 @router.get("/orchestrator/runs", response_model=Page[RunSummaryOut])
 async def list_runs(
     db: DB,
-    _: AuthContext = Depends(require_permission("ai.read")),
+    auth: AuthContext = Depends(require_permission("ai.read")),
     pg: PageParams = Depends(page_params),
     status_: Annotated[str | None, Query(alias="status", max_length=16)] = None,
     active: bool | None = None,
@@ -349,15 +435,18 @@ async def list_runs(
         )
     ).all()
     return Page(
-        items=[run_summary(r) for r in rows], total=total, page=pg.page, page_size=pg.page_size
+        items=[run_summary(r, auth.permissions) for r in rows],
+        total=total,
+        page=pg.page,
+        page_size=pg.page_size,
     )
 
 
 @router.get("/orchestrator/runs/{run_id}", response_model=RunDetailOut)
 async def get_run(
-    run_id: uuid.UUID, db: DB, _: AuthContext = Depends(require_permission("ai.read"))
+    run_id: uuid.UUID, db: DB, auth: AuthContext = Depends(require_permission("ai.read"))
 ) -> RunDetailOut:
-    return await run_detail(db, run_id)
+    return await run_detail(db, run_id, auth.permissions)
 
 
 async def _load_run(db: AsyncSession, run_id: uuid.UUID) -> OrchestrationRun:
@@ -377,13 +466,13 @@ async def control_run(
     run = await _load_run(db, run_id)
     fn = {"cancel": engine.cancel_run, "pause": engine.pause_run, "resume": engine.resume_run}
     await fn[action](db, run, auth.actor)
-    return await run_detail(db, run_id)
+    return await run_detail(db, run_id, auth.permissions)
 
 
 @router.get("/orchestrator/decisions", response_model=list[EventOut])
 async def recent_decisions(
     db: DB,
-    _: AuthContext = Depends(require_permission("ai.read")),
+    auth: AuthContext = Depends(require_permission("ai.read")),
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
 ) -> list[EventOut]:
     rows = (
@@ -391,7 +480,30 @@ async def recent_decisions(
             select(OrchestrationEvent).order_by(OrchestrationEvent.occurred_at.desc()).limit(limit)
         )
     ).all()
-    return [EventOut.model_validate(e, from_attributes=True) for e in rows]
+    run_ids = {e.run_id for e in rows}
+    triggers: dict[uuid.UUID, dict[str, Any]] = {}
+    agents: dict[uuid.UUID, dict[int, str]] = {}
+    if run_ids:
+        for rid, trig in (
+            await db.execute(
+                select(OrchestrationRun.id, OrchestrationRun.trigger).where(
+                    OrchestrationRun.id.in_(run_ids)
+                )
+            )
+        ).all():
+            triggers[rid] = trig
+        for rid, seq, agent in (
+            await db.execute(
+                select(
+                    OrchestrationStep.run_id, OrchestrationStep.seq, OrchestrationStep.agent_key
+                ).where(OrchestrationStep.run_id.in_(run_ids))
+            )
+        ).all():
+            agents.setdefault(rid, {})[seq] = agent
+    return [
+        _event_out(e, triggers.get(e.run_id, {}), agents.get(e.run_id, {}), auth.permissions)
+        for e in rows
+    ]
 
 
 # --------------------------------------------------------------------------- #

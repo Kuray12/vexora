@@ -11,6 +11,7 @@ import { SeverityBadge } from "@/components/soc-operations/alerts/severity-badge
 import { Pagination } from "@/components/common/pagination"
 import { CreateInvestigationDialog } from "@/components/soc-operations/investigations/investigation-dialogs"
 import { InvestigationStatusBadge, VerdictBadge } from "@/components/soc-operations/investigations/badges"
+import { SlaCell } from "@/components/soc-operations/sla/sla-ui"
 import { PageHeader } from "@/components/layout/page-header"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -97,6 +98,7 @@ export function InvestigationsView() {
   const k = stats.data?.queue
   const reset = (f: () => void) => { f(); setPage(1) }
 
+  const slaOn = Boolean(list.data?.items.some((i) => i.sla))
   return (
     <>
       <PageHeader
@@ -149,7 +151,7 @@ export function InvestigationsView() {
               <div className="overflow-x-auto">
                 <Table data-testid="case-queue">
                   <TableHeader><TableRow>
-                    <TableHead className="pl-5">Case</TableHead><TableHead>Severity</TableHead><TableHead>Status</TableHead><TableHead>Verdict</TableHead>
+                    <TableHead className="pl-5">Case</TableHead><TableHead>Severity</TableHead><TableHead>Status</TableHead><TableHead>Verdict</TableHead>{slaOn && <TableHead>SLA</TableHead>}
                     <TableHead className="text-right">Alerts</TableHead><TableHead>Owner</TableHead><TableHead>Opened</TableHead>
                   </TableRow></TableHeader>
                   <TableBody>
@@ -172,6 +174,7 @@ export function InvestigationsView() {
                               <span className={cn("rounded-md border px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap", v.chip)} title="AI assessment; no analyst verdict yet">AI: {v.label}</span>
                             ) : <span className="text-[11px] text-subtle">Pending</span>}
                           </TableCell>
+                          {slaOn && <TableCell><SlaCell sla={i.sla} /></TableCell>}
                           <TableCell className="tabular text-right text-xs font-medium">{i.alert_count}</TableCell>
                           <TableCell className="text-xs">{i.assignee ? (
                             <span className="inline-flex items-center gap-1.5"><span className="flex size-5 items-center justify-center rounded-full bg-muted text-[9px] font-semibold">{initials(i.assignee.name)}</span>{i.assignee.name}</span>

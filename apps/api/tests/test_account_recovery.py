@@ -13,7 +13,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select, update
 
-from tests.conftest import SYSTEM, login, make_user
+from tests.conftest import PASSWORD, SYSTEM, login, make_user
 from vexora.core.audit.models import AuditLog
 from vexora.core.identity import auth_service
 from vexora.core.identity.models import MfaRecoveryCode, PasswordResetToken, User
@@ -40,9 +40,9 @@ def test_recovery_code_format() -> None:
 
 
 async def _enable_mfa(c: AsyncClient) -> tuple[pyotp.TOTP, list[str]]:
-    secret = (await c.post("/api/v1/auth/mfa/setup")).json()["secret"]
+    secret = (await c.post("/api/v1/auth/mfa/setup", json={"password": PASSWORD})).json()["secret"]
     totp = pyotp.TOTP(secret)
-    r = await c.post("/api/v1/auth/mfa/enable", json={"code": totp.now()})
+    r = await c.post("/api/v1/auth/mfa/enable", json={"code": totp.now(), "password": PASSWORD})
     assert r.status_code == 200, r.text
     return totp, r.json()["codes"]
 
@@ -165,9 +165,10 @@ async def reset_enabled(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[list[d
                     key=notify.SETTINGS_KEY, value={"public_url": "https://soc.example.test"}
                 )
             )
+        cid = uuid.uuid4()
         db.add(
             NotificationChannel(
-                id=uuid.uuid4(),
+                id=cid,
                 kind="email",
                 name=name,
                 enabled=True,
@@ -186,7 +187,9 @@ async def reset_enabled(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[list[d
             db,
             SYSTEM,
             settings_service.SettingsPatch(
-                security=settings_service.SecurityPatch(self_service_password_reset=True)
+                security=settings_service.SecurityPatch(
+                    self_service_password_reset=True, account_mail_channel_id=str(cid)
+                )
             ),
         )
     yield sent
@@ -195,7 +198,9 @@ async def reset_enabled(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[list[d
             db,
             SYSTEM,
             settings_service.SettingsPatch(
-                security=settings_service.SecurityPatch(self_service_password_reset=False)
+                security=settings_service.SecurityPatch(
+                    self_service_password_reset=False, account_mail_channel_id=""
+                )
             ),
         )
         ch = await db.scalar(select(NotificationChannel).where(NotificationChannel.name == name))

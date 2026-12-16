@@ -98,7 +98,7 @@ def test_agent_selection_is_task_based(trigger: Trigger, expected: list[str]) ->
     assert len(agents_of(trigger)) < len(agent_mod.AGENTS)  # never "call every agent"
 
 
-def test_assessment_requires_valid_authorised_scope() -> None:
+def test_assessment_requests_are_always_rejected() -> None:
     no_scope = Trigger(kind="assessment_request")
     assert plan(no_scope, classify(no_scope)).rejected_reason
     expired = Trigger(
@@ -109,7 +109,7 @@ def test_assessment_requires_valid_authorised_scope() -> None:
             valid_until=datetime.now(UTC) - timedelta(hours=1),
         ),
     )
-    assert "expired" in (plan(expired, classify(expired)).rejected_reason or "")
+    assert "not offered" in (plan(expired, classify(expired)).rejected_reason or "")
     valid = Trigger(
         kind="assessment_request",
         scope=AssessmentScope(
@@ -118,7 +118,8 @@ def test_assessment_requires_valid_authorised_scope() -> None:
             valid_until=datetime.now(UTC) + timedelta(days=1),
         ),
     )
-    assert agents_of(valid) == ["penetration_tester"]
+    # Even with a valid scope no agent runs: penetration testing is out of scope.
+    assert "not offered" in (plan(valid, classify(valid)).rejected_reason or "")
 
 
 def test_untrusted_title_cannot_steer_routing() -> None:
@@ -523,7 +524,7 @@ async def test_orchestrator_api_rbac_and_flow(client: AsyncClient, app) -> None:
         assert listing["total"] >= 1
 
         agents = (await l1.get("/api/v1/agents")).json()
-        assert len(agents) == 12
+        assert len(agents) == 10
         triage = next(a for a in agents if a["key"] == "triage_analyst")
         assert triage["ready"] is True
         assert next(a for a in agents if a["key"] == "investigation_analyst")["ready"] is False

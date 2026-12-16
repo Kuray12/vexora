@@ -6,7 +6,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request, status
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from vexora.ai_intelligence.llm import service
@@ -66,6 +66,22 @@ class InvocationOut(BaseModel):
     entities_masked: int
     error: str | None
     output: dict[str, Any] | None
+
+
+# Holders of either permission see every user's calls in the AI call log (metadata only);
+# everyone else sees their own calls and the platform's system calls (no user).
+ALL_CALLS = frozenset({"ai.manage", "audit.read"})
+
+
+def _invocation_out(r: AIInvocation, caller_id: uuid.UUID, *, manage: bool) -> InvocationOut:
+    out = InvocationOut.model_validate(r, from_attributes=True)
+    if r.user_id is None or r.user_id != caller_id:
+        out.output = None  # another user's (or a system) call: metadata only
+        # Error text can quote the model output or the provider's reply about the prompt.
+        # Another user's: never; a system call's: only for those who manage the providers.
+        if r.user_id is not None or not manage:
+            out.error = None
+    return out
 
 
 def _invalid(exc: ValidationError | ValueError) -> ValidationFailed:
@@ -194,11 +210,16 @@ async def delete_provider(
 @router.get("/invocations", response_model=Page[InvocationOut])
 async def list_invocations(
     db: DB,
-    _: AuthContext = Depends(require_permission("ai.read")),
+    auth: AuthContext = Depends(require_permission("ai.read")),
     pg: PageParams = Depends(page_params),
     run_id: uuid.UUID | None = None,
 ) -> Page[InvocationOut]:
+    """The AI call log, scoped to the caller's own calls and system calls unless the caller
+    holds ai.manage or audit.read. The model output and error text are returned only for the
+    caller's own calls (system-call errors also for ai.manage)."""
     stmt = select(AIInvocation)
+    if not (ALL_CALLS & auth.permissions):
+        stmt = stmt.where(or_(AIInvocation.user_id == auth.user.id, AIInvocation.user_id.is_(None)))
     if run_id is not None:
         stmt = stmt.where(AIInvocation.run_id == run_id)
     total = await audit.count(db, stmt)
@@ -208,7 +229,9 @@ async def list_invocations(
         )
     ).all()
     return Page(
-        items=[InvocationOut.model_validate(r, from_attributes=True) for r in rows],
+        items=[
+            _invocation_out(r, auth.user.id, manage="ai.manage" in auth.permissions) for r in rows
+        ],
         total=total,
         page=pg.page,
         page_size=pg.page_size,

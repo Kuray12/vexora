@@ -83,6 +83,11 @@ class Incident(UUIDPrimaryKey, Timestamps, Base):
     contained_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     recovered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # SLA due times (vexora.soc_operations.sla); NULL = not tracked (SLA off at creation).
+    sla_ack_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    sla_contain_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    sla_close_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    sla_notified: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
 
 
 class IncidentLink(Base):

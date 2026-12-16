@@ -31,6 +31,19 @@ TIMEOUT = 10.0
 CACHE_SECONDS = 600
 CLOCK_SKEW = 120
 MFA_AMR = frozenset({"mfa", "otp", "hwk", "swk", "fido", "sms", "tel", "face", "fpt", "pop"})
+# ``acr`` values that mean "multi-factor" by specification or well-known vendor convention. They
+# are compared exactly (never by substring: "nomfa" or "mfa-optional" must not count). A
+# provider can add its own values (``mfa_acr_values`` on the provider, e.g. a Keycloak LoA).
+DEFAULT_MFA_ACR = frozenset(
+    {
+        "mfa",
+        "http://schemas.openid.net/pape/policies/2007/06/multi-factor",
+        "http://schemas.openid.net/pape/policies/2007/06/multi-factor-physical",
+        "phr",
+        "phrh",
+        "urn:okta:loa:2fa:any",
+    }
+)
 _transport: httpx.AsyncBaseTransport | None = None  # tests only
 
 _HASH = {"256": hashes.SHA256, "384": hashes.SHA384, "512": hashes.SHA512}
@@ -337,7 +350,21 @@ def claim_path(claims: dict[str, Any], path: str) -> Any:
     return cur
 
 
-def identity_from(claims: dict[str, Any], extra: dict[str, Any], group_claim: str) -> Identity:
+def asserts_mfa(claims: dict[str, Any], mfa_acr_values: frozenset[str] = frozenset()) -> bool:
+    """MFA when ``amr`` lists a multi-factor method, or ``acr`` is exactly an MFA value."""
+    amr = claims.get("amr")
+    if isinstance(amr, list) and any(str(a).lower() in MFA_AMR for a in amr):
+        return True
+    acr = claims.get("acr")
+    return isinstance(acr, str) and acr in (DEFAULT_MFA_ACR | mfa_acr_values)
+
+
+def identity_from(
+    claims: dict[str, Any],
+    extra: dict[str, Any],
+    group_claim: str,
+    mfa_acr_values: frozenset[str] = frozenset(),
+) -> Identity:
     merged = {**extra, **claims}  # the signed ID token wins over userinfo
     if extra.get("sub") not in (None, claims["sub"]):
         raise OidcError("userinfo belongs to another subject")
@@ -349,9 +376,7 @@ def identity_from(claims: dict[str, Any], extra: dict[str, Any], group_claim: st
         if isinstance(raw_groups, str)
         else []
     )
-    amr = claims.get("amr")
-    acr = str(claims.get("acr") or "").lower()
-    mfa = (isinstance(amr, list) and any(str(a).lower() in MFA_AMR for a in amr)) or "mfa" in acr
+    mfa = asserts_mfa(claims, mfa_acr_values)  # from the signed ID token only
     email = merged.get("email") or merged.get("upn") or None
     ev = merged.get("email_verified")
     return Identity(

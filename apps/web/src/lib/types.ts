@@ -1,3 +1,5 @@
+import type { SlaSettings } from "./sla"
+
 // Mirrors the backend response models (apps/api/vexora/**/schemas & routers).
 
 export interface RoleSummary {
@@ -103,6 +105,7 @@ export interface PlatformSettings {
   organization: { name: string }
   security: SecuritySettings
   retention: RetentionSettings
+  sla: SlaSettings
 }
 
 export interface RetentionSettings {
@@ -110,6 +113,7 @@ export interface RetentionSettings {
   closed_alert_days: number
   copilot_days: number
   hunt_run_days: number
+  archive_to_storage: boolean
 }
 
 export interface ChainVerification {

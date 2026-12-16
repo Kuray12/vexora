@@ -21,8 +21,13 @@ existingSecret: vexora-secrets
 config:
   environment: production          # production | staging (strict guards apply)
   logLevel: INFO
-  # CIDRs allowed to set X-Forwarded-For (your ingress controller pods / load balancer).
-  # Leave empty only if no proxy sits in front of the API.
+  # Addresses allowed to set X-Forwarded-For: the ingress controller pods ONLY (their pod
+  # IPs, or a CIDR that contains nothing but them, e.g. a dedicated ingress node pool /
+  # IP pool). Do not use the whole cluster pod CIDR: every pod in it could then forge
+  # client IPs (audit log, per-IP login / reset / SSO limits). Also enable networkPolicy.
+  # Required when ingress.enabled is true (the chart refuses to render otherwise): with it
+  # empty every client shares the controller's address, so one client can exhaust the
+  # per-IP login, password-reset, SSO and firewall-feed limits for everybody.
   trustedProxies: []
   loginRateLimitPerIp: 100
   loginRateLimitPerAccount: 10
@@ -68,6 +73,10 @@ sandbox:
 # is set for LoadBalancer/NodePort). UDP and TCP on one LoadBalancer needs Kubernetes 1.26+.
 syslog:
   enabled: false
+  # UDP source addresses can be forged; a forged allowlisted address injects alerts for that
+  # firewall. Set false to accept TCP only (and use TLS) unless the network drops spoofed
+  # sources (docs/syslog-ingestion.md, "Security and limits").
+  udp: true
   service:
     type: LoadBalancer
     port: 514
@@ -89,17 +98,40 @@ ingress:
   tlsSecretName: vexora-tls        # TLS is required (secure cookies)
   annotations:
     nginx.ingress.kubernetes.io/proxy-read-timeout: "180"
-    # incident evidence uploads up to 50 MB
-    nginx.ingress.kubernetes.io/proxy-body-size: 55m
+    # Request bodies on every route; the API buffers JSON bodies before authentication.
+    # Larger uploads get their own Ingress below (uploads), like the compose gateway.
+    nginx.ingress.kubernetes.io/proxy-body-size: 2m
+  # Upload endpoints with a larger body limit, rendered as one extra Ingress per entry on
+  # the same host (regex paths, ingress-nginx: use-regex is set on that Ingress only, but
+  # ingress-nginx applies regex matching to every path of the host; the Prefix paths above
+  # keep matching the same requests). The entry's annotations are added to (and override)
+  # ingress.annotations.
+  uploads:
+    - name: evidence                 # incident evidence files (the API caps them at 50 MB)
+      bodySize: 55m
+      paths: ["/api/v1/incidents/[^/]+/evidence$"]
+      annotations:
+        nginx.ingress.kubernetes.io/proxy-read-timeout: "120"
+    - name: knowledge                # knowledge base documents (the API caps them at 15 MB)
+      bodySize: 16m
+      paths: ["/api/v1/knowledge$"]
+      annotations: {}
 
 podDisruptionBudget:
   enabled: true
   minAvailable: 1
 
 networkPolicy:
-  # Restrict ingress to the API/web pods to the ingress controller namespace.
+  # Restrict ingress to the API/web pods to the ingress controller namespace. Strongly
+  # recommended (with a CNI that enforces NetworkPolicy): without it any pod in the
+  # cluster can reach the API directly. It stays opt-in because the right namespace
+  # differs per cluster and a wrong one would cut off all traffic. Narrow it further
+  # (ingressPodLabels) so other workloads in that namespace are not allowed either.
   enabled: false
   ingressNamespace: ingress-nginx
+  # Optional pod labels of the ingress controller, e.g.
+  #   { app.kubernetes.io/name: ingress-nginx, app.kubernetes.io/component: controller }
+  ingressPodLabels: {}
 
 podSecurityContext:
   runAsNonRoot: true

@@ -43,6 +43,7 @@ async def install(
     source: str,
     signature: str | None = None,
     signer_key_id: str | None = None,
+    publisher_name: str | None = None,
 ) -> Skill:
     r = _review_or_fail(manifest)
     m = mf.Manifest.model_validate(manifest)
@@ -55,6 +56,20 @@ async def install(
     existing = await db.scalar(select(Skill).where(Skill.skill_key == m.key))
     if existing is not None and existing.source != source and existing.source == "bundled":
         raise Conflict(f"'{m.key}' is a VEXORA skill key; use another key.")
+    if (
+        existing is not None
+        and source == "signed"
+        and existing.source == "signed"
+        and existing.signer_key_id != signer_key_id
+    ):
+        # Updates are bound to the publisher that signed the installed version. Another
+        # trusted publisher's package needs an explicit uninstall, which also resets
+        # enablement and agent assignments.
+        raise Conflict(
+            f"'{m.key}' is installed from another publisher's signing key; "
+            "uninstall it first to switch publishers.",
+            code="signer_mismatch",
+        )
     row = existing or Skill(id=uuid.uuid4(), skill_key=m.key)
     previous = existing.version if existing else None
     row.name, row.version, row.publisher, row.description = (
@@ -63,6 +78,9 @@ async def install(
         m.publisher,
         m.description,
     )
+    if source == "signed" and publisher_name:
+        # shown publisher comes from the trusted key, not the package's self-declared text
+        row.publisher = publisher_name
     row.manifest, row.manifest_sha256 = manifest, mf.sha256(manifest)
     row.source, row.signature, row.signer_key_id, row.review = source, signature, signer_key_id, r
     # in-house and imported skills start disabled until an administrator enables them

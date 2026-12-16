@@ -27,25 +27,48 @@ SPL_COMMANDS = frozenset(
 _SPL_TIME = re.compile(r"\b(earliest|latest|index|_index_earliest|_index_latest)\s*=", re.I)
 
 
-# SPL: only double quotes protect a pipe. Single quotes are field names inside eval/where and
-# do NOT stop Splunk from splitting the pipeline, so they must not hide commands from the check.
-_SPL_QUOTED = re.compile(r'"(?:[^"\\]|\\.)*"')
-
-
 def _outside_quotes(q: str) -> str:
     return _QUOTED.sub("''", q)
 
 
 def _spl_outside_quotes(q: str) -> str:
-    return _SPL_QUOTED.sub('""', q)
+    """``q`` with every double-quoted span collapsed to ``""``.
+
+    SPL: only double quotes protect a pipe. Single quotes are field names inside eval/where and
+    do NOT stop Splunk from splitting the pipeline, so they must not hide commands from the
+    check. A backslash escapes the next character inside a quoted span. Outside one, whether
+    ``\\"`` opens a span or is a literal quote is exactly where a checker and Splunk could
+    disagree on the pipeline boundaries, so any backslash outside quotes is refused, and so
+    is an unterminated quote.
+    """
+    out: list[str] = []
+    i, n = 0, len(q)
+    while i < n:
+        c = q[i]
+        if c == "\\":
+            raise ConnectorError(
+                "backslashes are only allowed inside double-quoted strings in SPL hunts"
+            )
+        if c == '"':
+            j = i + 1
+            while j < n and q[j] != '"':
+                j += 2 if q[j] == "\\" else 1
+            if j >= n:
+                raise ConnectorError("unbalanced double quote in the SPL query")
+            out.append('""')
+            i = j + 1
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out)
 
 
 def spl(query: str) -> str:
     """Validated user part of an SPL search: '<search terms> | <allowed command> ...'."""
     q = query.strip()
-    bare = _spl_outside_quotes(q)
     if not q:
         raise ConnectorError("the query is empty")
+    bare = _spl_outside_quotes(q)
     if bare.startswith("|"):
         raise ConnectorError(
             "start with search terms; generating commands (| rest, | inputlookup …) are not allowed"
@@ -74,6 +97,13 @@ _AQL_RESERVED = re.compile(r"\b(last|start|stop|limit|parameters)\b", re.I)
 def aql(query: str, *, limit: int, minutes: int) -> str:
     """A single SELECT over events/flows, with VEXORA's LIMIT and LAST n MINUTES appended."""
     q = query.strip().rstrip(";").strip()
+    # Whether Ariel treats a backslash inside a quoted string as an escape decides where the
+    # string ends; a checker that guesses wrong could miss a LAST/LIMIT clause. Fail closed:
+    # no backslash at all (match Windows paths with LIKE and '%' instead).
+    if "\\" in q:
+        raise ConnectorError(
+            "backslashes are not allowed in AQL hunts; use LIKE with '%' for paths"
+        )
     bare = _outside_quotes(q)
     if not _AQL_SELECT.match(bare):
         raise ConnectorError("AQL queries must start with SELECT")

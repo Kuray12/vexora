@@ -107,6 +107,28 @@ dedicated relay with its own sender address, or run the receiver with host netwo
 - Syslog has no authentication; the sender address assigns a message to a connector, and the
   most specific sender network wins when ranges overlap. TCP connections from unknown
   addresses are closed immediately. Prefer TLS with client certificates on untrusted networks.
+- **UDP source addresses can be forged.** A UDP datagram is attributed to a connector only by
+  its source address, and the device identifier inside the message (FortiGate `devid`, PAN-OS
+  serial, hostname) is stored but not compared with the connector. Anyone who can send a
+  datagram with a forged, allowlisted source address can therefore inject fake threat alerts
+  for that firewall (they reach triage and AI analysis; response actions still need four-eyes
+  approval). Before you use UDP, make sure forged sources cannot reach the receiver:
+  - Use **TCP**, or better **TLS** (`--tls 6514`), where the sender address is bound to a
+    completed handshake, and set the connector's **Syslog transport** to *TCP or TLS only*
+    (the default for new connectors) or *TLS only*: the receiver then drops anything that
+    arrives for that connector over UDP (counted as `wrong_transport`). To turn UDP off, run the receiver with `--udp 0` and publish only
+    the TCP/TLS ports (Helm: `syslog.udp: false`). The shipped compose and Helm commands
+    enable UDP 5514 by default.
+  - Otherwise, keep UDP only on a **management network** where source-address validation
+    (uRPF / anti-spoofing ACLs at its edge) drops packets that claim a firewall's address,
+    and do not publish the port on all interfaces (`VEXORA_SYSLOG_BIND` = the management
+    address instead of `0.0.0.0`).
+  - The source address must be the device's own address. If Docker's userland proxy,
+    rootless Docker, Docker Desktop or a Kubernetes Service without
+    `externalTrafficPolicy: Local` rewrites it, every sender shares one address. Allowlisting
+    that address would accept any host.
+  - A TLS client CA (`--tls-ca`) proves that the sender has a certificate from that CA; it is
+    not bound to a specific connector. Use a CA that issues certificates only to the devices.
 - Parsers never execute or interpret content; malformed messages are counted and dropped.
 - Limits: 64 KiB per message, 2,000 messages per second per sender, 256 TCP connections,
   10 minutes TCP idle time, 200,000 pending events per connector until the next import.

@@ -16,6 +16,7 @@ import { useAuth } from "@/lib/auth"
 import { formatDateTime, formatRelative } from "@/lib/format"
 import { toastError } from "@/lib/hooks"
 import type { PlaybookInfo, PlaybookRunInfo } from "@/lib/response"
+import { safeHref } from "@/lib/safe-href"
 
 function trigger(p: PlaybookInfo): string {
   const t = p.definition.trigger
@@ -53,7 +54,7 @@ function Procedure({ p }: { p: PlaybookInfo }) {
       {refs.length > 0 && (
         <div className="mt-2 flex flex-col gap-0.5 border-t pt-1.5">
           {refs.map((r) => (
-            <a key={r.url} href={r.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
+            <a key={r.url} href={safeHref(r.url)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
               <BookOpen className="size-3" />{r.title}<ExternalLink className="size-3" />
             </a>
           ))}

@@ -35,6 +35,8 @@ export interface IdentityProviderRow {
   auto_create: boolean
   link_existing: boolean
   trust_idp_mfa: boolean
+  trust_email: boolean
+  mfa_acr_values: string[]
   allowed_domains: string[]
   last_test_at: string | null
   last_error: string | null
@@ -44,9 +46,18 @@ export interface IdentityProviderRow {
 
 const KEY = ["identity-providers"]
 
+// Mirrors PRIVILEGED_PERMISSION_CODES (apps/api/vexora/core/rbac/registry.py): configuring an
+// identity provider needs all of them, because it decides who signs in as whom.
+const PRIVILEGED = [
+  "users.manage", "roles.manage", "settings.manage", "integrations.create", "integrations.update",
+  "integrations.delete", "ai.manage", "skills.create", "skills.update", "skills.manage",
+  "detection.manage", "detection.approve", "detection.approve_own", "playbooks.manage",
+  "agents.manage", "operations.manage", "response.approve", "response.approve_own", "response.execute",
+]
+
 export function SsoView() {
-  const { can } = useAuth()
-  const editable = can("settings.manage")
+  const { permissions } = useAuth()
+  const editable = PRIVILEGED.every((c) => permissions.has(c))
   const q = useQuery({ queryKey: KEY, queryFn: () => api<IdentityProviderRow[]>("/identity-providers") })
   const [editing, setEditing] = useState<IdentityProviderRow | "new" | null>(null)
 
@@ -123,6 +134,7 @@ function ProviderCard({ p, editable, onEdit }: { p: IdentityProviderRow; editabl
         <dd>
           {p.linked_users} linked · {p.auto_create ? "created on first sign-in" : "existing accounts only"}
           {p.link_existing && " · links local accounts by e-mail"}
+          {p.trust_email && " · trusts e-mail without email_verified"}
           {p.allowed_domains.length > 0 && ` · domains: ${p.allowed_domains.join(", ")}`}
         </dd>
         <dt className="text-muted-foreground">MFA</dt><dd>{p.trust_idp_mfa ? "Provider MFA accepted" : "VEXORA MFA still applies"}</dd>
@@ -165,6 +177,8 @@ function ProviderForm({ row, onClose }: { row: IdentityProviderRow | null; onClo
     auto_create: row?.auto_create ?? false,
     link_existing: row?.link_existing ?? false,
     trust_idp_mfa: row?.trust_idp_mfa ?? false,
+    trust_email: row?.trust_email ?? false,
+    mfa_acr_values: (row?.mfa_acr_values ?? []).join(", "),
     allowed_domains: (row?.allowed_domains ?? []).join(", "),
   })
   const [map, setMap] = useState<MapRow[]>(
@@ -187,7 +201,8 @@ function ProviderForm({ row, onClose }: { row: IdentityProviderRow | null; onClo
     const body: Record<string, unknown> = {
       display_name: f.display_name, issuer: f.issuer, client_id: f.client_id, scopes: f.scopes,
       group_claim: f.group_claim, sync_roles: f.sync_roles, auto_create: f.auto_create,
-      link_existing: f.link_existing, trust_idp_mfa: f.trust_idp_mfa, role_mapping,
+      link_existing: f.link_existing, trust_idp_mfa: f.trust_idp_mfa, trust_email: f.trust_email, role_mapping,
+      mfa_acr_values: f.mfa_acr_values.split(/[\s,;]+/).filter(Boolean),
       allowed_domains: f.allowed_domains.split(/[\s,;]+/).filter(Boolean),
     }
     if (!row) body.key = f.key
@@ -263,8 +278,22 @@ function ProviderForm({ row, onClose }: { row: IdentityProviderRow | null; onClo
           <Toggle label="Sync roles on every sign-in" hint="Mapped roles are granted or removed to match the user's groups." checked={f.sync_roles} onChange={(v) => set("sync_roles", v)} />
           <Toggle label="Create accounts on first sign-in" hint="Otherwise an administrator creates the account first." checked={f.auto_create} onChange={(v) => set("auto_create", v)} />
           <Toggle label="Link local accounts with the same e-mail" hint="The local account becomes an SSO account and its password is removed. Only for providers whose e-mail addresses you trust." checked={f.link_existing} onChange={(v) => set("link_existing", v)} />
-          <Toggle label="Accept the provider's MFA" hint="When the provider reports MFA (amr/acr), VEXORA does not ask for its own code." checked={f.trust_idp_mfa} onChange={(v) => set("trust_idp_mfa", v)} />
+          <Toggle label="Accept the provider's MFA" hint="When the provider reports MFA (an MFA method in amr, or an exact MFA acr value), VEXORA does not ask for its own code." checked={f.trust_idp_mfa} onChange={(v) => set("trust_idp_mfa", v)} />
+          <Toggle label="Trust e-mail addresses from this provider" checked={f.trust_email} onChange={(v) => set("trust_email", v)}
+            hint="For providers that never send email_verified (Microsoft Entra ID). An address without that claim then counts as verified for matching and account creation; an explicit email_verified: false never does. Accounts with privileged permissions are never matched this way." />
         </div>
+        {f.trust_email && (
+          <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive" data-testid="sso-trust-email-warning">
+            Only turn this on if the provider guarantees that users cannot choose or change their e-mail address (for example a
+            single-tenant Entra ID where addresses are assigned by your administrators). Anyone who can set an arbitrary address at
+            the provider could otherwise sign in as the VEXORA user with that address. Combine it with allowed e-mail domains.
+          </p>
+        )}
+        {f.trust_idp_mfa && (
+          <Field id="idp-acr" label="Additional MFA acr values" hint="Optional, comma-separated, matched exactly (e.g. a Keycloak level of authentication). Standard MFA acr values and amr methods are always recognised.">
+            <Input id="idp-acr" value={f.mfa_acr_values} onChange={(e) => set("mfa_acr_values", e.target.value)} />
+          </Field>
+        )}
         <FormError lines={errors} />
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>

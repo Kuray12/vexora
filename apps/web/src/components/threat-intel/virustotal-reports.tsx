@@ -3,6 +3,7 @@ import { ExternalLink } from "lucide-react"
 import { formatRelative } from "@/lib/format"
 import { virusTotalVerdict, type VirusTotalReport, type VirusTotalVerdict } from "@/lib/intel"
 import { cn } from "@/lib/utils"
+import { safeHref } from "@/lib/safe-href"
 
 const VERDICT_STYLE: Record<VirusTotalVerdict, string> = {
   malicious: "border-sev-critical/40 bg-sev-critical/10 text-sev-critical",
@@ -32,7 +33,7 @@ export function VirusTotalReports({ reports, showValue = true }: { reports: Viru
                 {verdict === "unknown" ? "not in VT" : `${r.malicious ?? 0}/${engines(r)}`}
               </span>
               {showValue && <span className="min-w-0 truncate font-mono" title={r.value}><span className="text-subtle">{TYPE_LABEL[r.type]} </span>{r.value}</span>}
-              <a href={r.url} target="_blank" rel="noopener noreferrer" className="ml-auto inline-flex shrink-0 items-center gap-0.5 text-primary hover:underline" aria-label={`Open ${r.value} in VirusTotal`}>
+              <a href={safeHref(r.url)} target="_blank" rel="noopener noreferrer" className="ml-auto inline-flex shrink-0 items-center gap-0.5 text-primary hover:underline" aria-label={`Open ${r.value} in VirusTotal`}>
                 VT <ExternalLink className="size-3" aria-hidden />
               </a>
             </div>

@@ -1,4 +1,7 @@
 {{- $root := . -}}
+{{- if and .Values.ingress.enabled (empty .Values.config.trustedProxies) }}
+{{- fail "config.trustedProxies is empty but ingress.enabled is true: every client would share the ingress controller's IP, so one client could exhaust the per-IP login, password-reset, SSO and firewall-feed rate limits for everybody, and the audit log would record the controller's address. Set config.trustedProxies to the ingress controller pod IPs (or a CIDR containing only them, not the whole pod CIDR), e.g. --set 'config.trustedProxies={10.42.7.0/26}', and enable networkPolicy. See docs/09-hardening.md." }}
+{{- end }}
 {{- if .Values.migrations.enabled }}
 # Schema migrations + registry sync + bundled content, before every install / upgrade.
 apiVersion: batch/v1
@@ -63,6 +66,34 @@ spec:
             pathType: Prefix
             backend:
               service: { name: {{ include "vexora.fullname" . }}-web, port: { name: http } }
+{{- range $u := .Values.ingress.uploads }}
+---
+# Upload endpoint(s) with a larger request body limit ({{ $u.bodySize }}); everything else
+# keeps the small limit of the main Ingress.
+{{- $ann := merge (dict "nginx.ingress.kubernetes.io/proxy-body-size" (toString $u.bodySize) "nginx.ingress.kubernetes.io/use-regex" "true" "nginx.ingress.kubernetes.io/proxy-request-buffering" "off") ($u.annotations | default (dict)) (deepCopy ($root.Values.ingress.annotations | default (dict))) }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "vexora.fullname" $root }}-upload-{{ $u.name }}
+  labels:
+    {{- include "vexora.labels" $root | nindent 4 }}
+  annotations: {{ toYaml $ann | nindent 4 }}
+spec:
+  ingressClassName: {{ $root.Values.ingress.className }}
+  tls:
+    - hosts: [{{ $root.Values.ingress.host | quote }}]
+      secretName: {{ $root.Values.ingress.tlsSecretName }}
+  rules:
+    - host: {{ $root.Values.ingress.host | quote }}
+      http:
+        paths:
+          {{- range $p := $u.paths }}
+          - path: {{ $p | quote }}
+            pathType: ImplementationSpecific
+            backend:
+              service: { name: {{ include "vexora.fullname" $root }}-api, port: { name: http } }
+          {{- end }}
+{{- end }}
 {{- end }}
 {{- if .Values.podDisruptionBudget.enabled }}
 {{- range $c := list "api" "web" }}
@@ -123,6 +154,10 @@ spec:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: {{ .Values.networkPolicy.ingressNamespace }}
+          {{- with .Values.networkPolicy.ingressPodLabels }}
+          podSelector:
+            matchLabels: {{ toYaml . | nindent 14 }}
+          {{- end }}
 {{- end }}
 {{- if .Values.sandbox.enabled }}
 ---

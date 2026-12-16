@@ -180,13 +180,15 @@ async def test_password_change_revokes_other_sessions(app) -> None:  # type: ign
 async def test_mfa_enrolment_and_login(client: AsyncClient) -> None:
     u = await make_user("soc_analyst_l2")
     await login(client, u)
-    setup = (await client.post("/api/v1/auth/mfa/setup")).json()
+    setup = (await client.post("/api/v1/auth/mfa/setup", json={"password": PASSWORD})).json()
     assert setup["otpauth_uri"].startswith("otpauth://totp/VEXORA:")
     totp = pyotp.TOTP(setup["secret"])
     assert (
-        await client.post("/api/v1/auth/mfa/enable", json={"code": "000000"})
+        await client.post("/api/v1/auth/mfa/enable", json={"code": "000000", "password": PASSWORD})
     ).status_code == 422
-    enabled = await client.post("/api/v1/auth/mfa/enable", json={"code": totp.now()})
+    enabled = await client.post(
+        "/api/v1/auth/mfa/enable", json={"code": totp.now(), "password": PASSWORD}
+    )
     assert enabled.status_code == 200 and len(enabled.json()["codes"]) == 10
 
     # The secret is stored encrypted, never in plaintext.
@@ -226,8 +228,12 @@ async def test_mfa_enrolment_and_login(client: AsyncClient) -> None:
 async def test_mfa_attempts_exhaust_session(client: AsyncClient) -> None:
     u = await make_user("viewer")
     await login(client, u)
-    secret = (await client.post("/api/v1/auth/mfa/setup")).json()["secret"]
-    await client.post("/api/v1/auth/mfa/enable", json={"code": pyotp.TOTP(secret).now()})
+    secret = (await client.post("/api/v1/auth/mfa/setup", json={"password": PASSWORD})).json()[
+        "secret"
+    ]
+    await client.post(
+        "/api/v1/auth/mfa/enable", json={"code": pyotp.TOTP(secret).now(), "password": PASSWORD}
+    )
     await client.post("/api/v1/auth/logout")
     client.cookies.clear()
     await login(client, u)

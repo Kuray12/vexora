@@ -207,26 +207,56 @@ async def me(db: DB, auth: AuthContext = Depends(restricted_session)) -> s.MeOut
 
 @auth_router.post("/password", status_code=status.HTTP_204_NO_CONTENT)
 async def change_password(
-    body: s.PasswordChange, db: DB, auth: AuthContext = Depends(restricted_session)
-) -> None:
-    await auth_service.change_password(
-        db, auth.actor, auth.user, auth.session, body.current_password, body.new_password
+    body: s.PasswordChange,
+    response: Response,
+    db: DB,
+    auth: AuthContext = Depends(restricted_session),
+) -> Response:
+    """Change the own password. Other sessions are revoked; this one gets a new token."""
+    issued = await auth_service.change_password(
+        db, auth.actor, auth.user, auth.session, body.current_password, body.new_password, auth.ctx
     )
+    response.status_code = status.HTTP_204_NO_CONTENT
+    _set_session_cookies(response, issued)
+    return response
+
+
+async def _mfa_rate_limit(request: Request, user_id: uuid.UUID, scope: str = "mfa") -> None:
+    from vexora.api.errors import RateLimited
+
+    cfg = get_settings()
+    if not await request.app.state.rate_limiter.hit(
+        f"{scope}:{user_id}", cfg.login_rate_limit_per_account, cfg.login_rate_limit_window_seconds
+    ):
+        raise RateLimited("Too many attempts. Try again later.")
 
 
 @auth_router.post("/mfa/setup", response_model=s.MfaSetupOut)
-async def mfa_setup(db: DB, auth: AuthContext = Depends(restricted_session)) -> s.MfaSetupOut:
-    secret, uri = await auth_service.mfa_setup(db, auth.actor, auth.user)
+async def mfa_setup(
+    request: Request,
+    db: DB,
+    body: s.MfaSetup | None = None,
+    auth: AuthContext = Depends(restricted_session),
+) -> s.MfaSetupOut:
+    """Start TOTP enrolment. Local accounts confirm with their current password; SSO accounts
+    need a recent sign-in."""
+    await _mfa_rate_limit(request, auth.user.id, "mfa-enrol")
+    secret, uri = await auth_service.mfa_setup(
+        db, auth.actor, auth.user, auth.session, body.password if body else None
+    )
     return s.MfaSetupOut(secret=secret, otpauth_uri=uri)
 
 
 @auth_router.post("/mfa/enable", response_model=s.RecoveryCodesOut)
 async def mfa_enable(
-    body: s.MfaCode, db: DB, auth: AuthContext = Depends(restricted_session)
+    body: s.MfaEnable, request: Request, db: DB, auth: AuthContext = Depends(restricted_session)
 ) -> s.RecoveryCodesOut:
     """Enable MFA. The response holds the recovery codes: they are shown only this once."""
+    await _mfa_rate_limit(request, auth.user.id, "mfa-enrol")
     return s.RecoveryCodesOut(
-        codes=await auth_service.mfa_enable(db, auth.actor, auth.user, body.code)
+        codes=await auth_service.mfa_enable(
+            db, auth.actor, auth.user, auth.session, body.code, body.password
+        )
     )
 
 
@@ -239,15 +269,12 @@ async def recovery_status(db: DB, auth: AuthContext = Depends(current_auth)) -> 
 
 @auth_router.post("/mfa/recovery-codes", response_model=s.RecoveryCodesOut)
 async def regenerate_recovery_codes(
-    body: s.MfaDisable, request: Request, db: DB, auth: AuthContext = Depends(current_auth)
+    body: s.RecoveryRegenerate,
+    request: Request,
+    db: DB,
+    auth: AuthContext = Depends(current_auth),
 ) -> s.RecoveryCodesOut:
-    from vexora.api.errors import RateLimited
-
-    cfg = get_settings()
-    if not await request.app.state.rate_limiter.hit(
-        f"mfa:{auth.user.id}", cfg.login_rate_limit_per_account, cfg.login_rate_limit_window_seconds
-    ):
-        raise RateLimited("Too many attempts. Try again later.")
+    await _mfa_rate_limit(request, auth.user.id)
     return s.RecoveryCodesOut(
         codes=await auth_service.regenerate_recovery_codes(
             db, auth.actor, auth.user, body.password, body.code

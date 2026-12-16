@@ -10,6 +10,9 @@
 name: vexora
 
 x-api-env: &api-env
+  # Explicit on purpose: the API itself treats an unset VEXORA_ENVIRONMENT as production
+  # (strict guards). This lab profile serves plain http, so it defaults to development;
+  # set VEXORA_ENVIRONMENT=production (with HTTPS in front) for any shared installation.
   VEXORA_ENVIRONMENT: ${VEXORA_ENVIRONMENT:-development}
   VEXORA_SECRET_KEY: ${VEXORA_SECRET_KEY:?set VEXORA_SECRET_KEY in .env}
   VEXORA_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-vexora}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-vexora}
@@ -18,6 +21,8 @@ x-api-env: &api-env
   # Only the gateway (fixed address below) may supply X-Forwarded-For.
   VEXORA_TRUSTED_PROXIES: '["${VEXORA_GATEWAY_IP:-172.30.10.10}/32"]'
   VEXORA_ENABLE_DOCS: ${VEXORA_ENABLE_DOCS:-false}
+  # Pinned public URL for password-reset links and SSO callbacks (empty: the UI setting).
+  VEXORA_PUBLIC_URL: ${VEXORA_PUBLIC_URL:-}
   VEXORA_LOG_LEVEL: ${VEXORA_LOG_LEVEL:-INFO}
   VEXORA_LOGIN_RATE_LIMIT_PER_IP: ${VEXORA_LOGIN_RATE_LIMIT_PER_IP:-100}
   VEXORA_LOGIN_RATE_LIMIT_PER_ACCOUNT: ${VEXORA_LOGIN_RATE_LIMIT_PER_ACCOUNT:-10}
@@ -89,6 +94,10 @@ services:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
+    # Direct API port for local tooling only (`pnpm dev` proxies /api here, see
+    # docs/07-development-environment.md). Requests on it bypass the gateway: they all
+    # share the Docker bridge address for per-IP rate limits and the audit log, and skip the
+    # gateway's body-size caps (the API enforces its own). Remove it on shared hosts.
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
     healthcheck:
@@ -200,6 +209,10 @@ services:
       VEXORA_UPDATE_SOURCE: ${VEXORA_UPDATE_SOURCE:-auto}
       VEXORA_UPDATE_BRANCH: ${VEXORA_UPDATE_BRANCH:-main}
       VEXORA_GIT_SSH_KEY: ${VEXORA_GIT_SSH_KEY:-vexora_deploy}
+      # Optional: ssh-keygen allowed-signers file (e.g. /host-ssh/allowed_signers). When
+      # set, every commit must be SSH-signed by a listed key, and only then may
+      # auto_install='all' install git updates unattended (docs/10-maintenance-and-updates.md).
+      VEXORA_GIT_ALLOWED_SIGNERS: ${VEXORA_GIT_ALLOWED_SIGNERS:-}
       # Registry login of the host (`docker login ghcr.io` with a read-only token), read-only.
       DOCKER_CONFIG: /registry-auth
       DOCKER_HOST: unix:///var/run/docker.sock   # ignore any docker context in that config
@@ -231,7 +244,13 @@ networks:
   default:
     ipam:
       config:
-        - subnet: ${VEXORA_DOCKER_SUBNET:-172.30.10.0/24}   # change (with VEXORA_GATEWAY_IP) if it overlaps another network
+        # change (with VEXORA_DOCKER_IP_RANGE and VEXORA_GATEWAY_IP) if it overlaps another network
+        - subnet: ${VEXORA_DOCKER_SUBNET:-172.30.10.0/24}
+          # Docker hands out dynamic addresses only from this upper half, so no other
+          # container can ever be given the gateway's fixed address (which the API trusts
+          # for X-Forwarded-For), even while the gateway is down or being recreated.
+          # The gateway IP must stay inside the subnet but OUTSIDE this range.
+          ip_range: ${VEXORA_DOCKER_IP_RANGE:-172.30.10.128/25}
 
 volumes:
   pgdata:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import uuid
 from collections.abc import Callable
@@ -62,6 +63,36 @@ def _cap(key: str) -> Capability:
     if cap is None:
         raise ValidationFailed(f"Unknown response capability '{key}'.")
     return cap
+
+
+def endpoint_binding(c: Connector) -> dict[str, Any]:
+    """What an approval is bound to besides the requests: which connector, its endpoint
+    settings (URL, certificate pin, protected ranges...) and the credential version.
+
+    No secret goes in: the settings are stored unencrypted and the credentials are represented
+    only by the time they were last replaced.
+    """
+    cfg = json.dumps(c.config or {}, sort_keys=True, default=str)
+    return {
+        "connector_id": str(c.id),
+        "vendor": c.vendor,
+        "product": c.product,
+        "url": (c.config or {}).get("url"),
+        "config_sha256": hashlib.sha256(cfg.encode()).hexdigest(),
+        "credentials_version": c.credentials_updated_at.isoformat()
+        if c.credentials_updated_at
+        else None,
+    }
+
+
+def bound_digest(plan: ad.Plan, c: Connector) -> str:
+    return plan.digest(endpoint_binding(c))
+
+
+def _protected_hit(c: Connector, capability: str, target: str) -> bool:
+    if capability != "network.block_ip":
+        return False
+    return in_networks(target, (c.config or {}).get("protected_networks"))
 
 
 def _dedupe(capability: str, connector_id: uuid.UUID, target: str) -> str:
@@ -128,10 +159,8 @@ async def request(
             code="connector_unavailable",
         )
     target, clean = validate_target(cap, target, params or {})
-    if cap.target_type == "ip" and capability == "network.block_ip":
-        protected = (c.config or {}).get("protected_networks")
-        if in_networks(target, protected):
-            raise ValidationFailed(f"{target} is in this connector's 'never block' ranges.")
+    if _protected_hit(c, capability, target):
+        raise ValidationFailed(f"{target} is in this connector's 'never block' ranges.")
     plan = await _plan(c, cap, target, clean, build)
     a = ResponseAction(
         id=uuid.uuid4(),
@@ -143,7 +172,7 @@ async def request(
         target=target,
         params=clean,
         plan=plan.as_dict(),
-        plan_sha256=plan.digest(),
+        plan_sha256=bound_digest(plan, c),
         dedupe_key=_dedupe(capability, c.id, target),
         status="requested",
         reason=reason.strip()[:2000],
@@ -193,6 +222,7 @@ async def review(
         raise ValidationFailed("decision must be approve or reject")
     if "response.approve" not in permissions:
         raise PermissionDenied("Reviewing response actions requires response.approve.")
+    a = await _lock(db, a.id)  # a concurrent review or cancel waits, then sees the new status
     if a.status != "requested":
         raise Conflict(f"Cannot {decision} an action in status '{a.status}'.")
     note = (note or "").strip() or None
@@ -217,6 +247,10 @@ async def review(
             raise Conflict(
                 "The connector is no longer enabled and validated.", code="connector_unavailable"
             )
+        if _protected_hit(c, a.capability, a.target):
+            raise Conflict(
+                f"{a.target} is now in this connector's 'never block' ranges.", code="protected"
+            )
     a.status = "approved" if decision == "approve" else "rejected"
     a.reviewed_by_id, a.reviewed_by_label, a.reviewed_at = actor.user_id, actor.label, utcnow()
     a.review_note = note
@@ -228,6 +262,7 @@ async def review(
 async def cancel(
     db: AsyncSession, actor: Actor, a: ResponseAction, permissions: frozenset[str] | set[str]
 ) -> ResponseAction:
+    a = await _lock(db, a.id)
     if a.status not in ("requested", "approved"):
         raise Conflict(f"Cannot cancel an action in status '{a.status}'.")
     if a.requested_by_id != actor.user_id and "response.approve" not in permissions:
@@ -235,6 +270,19 @@ async def cancel(
     a.status = "cancelled"
     _audit(db, actor, a, "cancel")
     await db.commit()
+    return a
+
+
+async def _lock(db: AsyncSession, action_id: uuid.UUID) -> ResponseAction:
+    """Row-lock the action and read its current state (not a stale identity-map copy)."""
+    a = await db.scalar(
+        select(ResponseAction)
+        .where(ResponseAction.id == action_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if a is None:
+        raise NotFound("Response action not found")
     return a
 
 
@@ -248,11 +296,7 @@ async def execute(
     build = build or isvc.build_adapter
     if "response.execute" not in permissions:
         raise PermissionDenied("Executing response actions requires response.execute.")
-    a = await db.scalar(
-        select(ResponseAction).where(ResponseAction.id == action_id).with_for_update()
-    )
-    if a is None:
-        raise NotFound("Response action not found")
+    a = await _lock(db, action_id)
     if a.status != "approved":
         raise Conflict(
             f"Only approved actions can run (this one is '{a.status}').", code="not_approved"
@@ -273,11 +317,16 @@ async def _run(db: AsyncSession, actor: Actor, a: ResponseAction, build: Builder
     try:
         if c is None or not usable(c):
             raise ConnectorError("the connector is no longer enabled and validated")
-        fresh = await _plan(c, cap, a.target, a.params, build)
-        if fresh.digest() != a.plan_sha256:
+        if _protected_hit(c, a.capability, a.target):
             raise ConnectorError(
-                "the prepared request changed since approval (e.g. the host now resolves to "
-                "another device, or the connector settings changed); request the action again"
+                f"{a.target} is now in this connector's 'never block' ranges; not executed"
+            )
+        fresh = await _plan(c, cap, a.target, a.params, build)
+        if bound_digest(fresh, c) != a.plan_sha256:
+            raise ConnectorError(
+                "the prepared request changed since approval (the host now resolves to another "
+                "device, or the connector's URL, settings or credentials changed); request the "
+                "action again"
             )
         adapter = build(c)
         try:

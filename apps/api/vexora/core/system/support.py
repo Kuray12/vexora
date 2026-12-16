@@ -41,6 +41,37 @@ def redact(text_: str) -> str:
     return SECRETISH.sub(lambda m: f"{m.group(1)}{m.group(2)}***", t)
 
 
+# Free-text errors from connectors and syncs can quote vendor responses: tokens, session ids,
+# signed URLs or e-mail addresses that do not follow a "token=" style keyword. They are
+# reduced to what support needs (the kind of failure, host, status code), never their payload.
+ERROR_MAX = 240
+URL_TAIL = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://[^/\s?#\"']+)[^\s\"']*")
+OPAQUE = re.compile(r"[A-Za-z0-9+/_=.~-]{20,}")
+EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
+QUOTED = re.compile(r"(\{.*\}|\[[^\]]{30,}\]|\"[^\"]{40,}\"|'[^']{40,}')", re.S)
+
+
+def _opaque(m: re.Match[str]) -> str:
+    v = m.group(0)
+    if re.fullmatch(r"[A-Za-z]+(\.[A-Za-z]+)*", v) or re.fullmatch(r"[\d.]+", v):
+        return v  # plain words / dotted names / version numbers stay readable
+    return "***"
+
+
+def scrub_error(value: Any) -> str | None:
+    """Error text for the bundle: URL paths/queries, JSON bodies, long quoted strings,
+    e-mail addresses and opaque token-like runs removed, then the keyword redaction."""
+    if value is None:
+        return None
+    t = str(value)
+    t = URL_TAIL.sub(r"\1/...", t)
+    t = QUOTED.sub("<payload removed>", t)
+    t = EMAIL.sub("<email>", t)
+    t = OPAQUE.sub(_opaque, t)
+    t = redact(t)
+    return t if len(t) <= ERROR_MAX else t[:ERROR_MAX] + "..."
+
+
 async def _sections(db: AsyncSession) -> dict[str, Any]:
     from vexora.ai_intelligence.llm.models import AIInvocation
     from vexora.ai_intelligence.orchestration.models import (
@@ -117,12 +148,14 @@ async def _sections(db: AsyncSession) -> dict[str, Any]:
                 "health": c.health,
                 "consecutive_failures": c.consecutive_failures,
                 "last_success_at": c.last_success_at.isoformat() if c.last_success_at else None,
-                "last_error": c.last_error,
+                "last_error": scrub_error(c.last_error),
                 "detected_version": c.detected_version,
             }
             for c in conns
         ],
-        "failed_syncs_3d": [{"connector": n, "at": t.isoformat(), "error": e} for n, t, e in jobs],
+        "failed_syncs_3d": [
+            {"connector": n, "at": t.isoformat(), "error": scrub_error(e)} for n, t, e in jobs
+        ],
         "agent_steps_3d": [{"agent": a, "status": s, "count": int(n)} for a, s, n in steps],
         "ai": {
             "provider": None

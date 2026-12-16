@@ -172,6 +172,11 @@ async def read_pdf(data: bytes) -> str:
     return await asyncio.wait_for(asyncio.to_thread(pdf_text, data), timeout=60)
 
 
+# The permission that reads knowledge-base passages, on the REST API (GET /knowledge,
+# /knowledge/search) and through the copilot's kb.search tool alike.
+KB_READ = "ai.read"
+
+
 def tool(agent: str | None = None) -> Any:
     """The read-only kb.search tool, scoped to what one agent may read."""
     from vexora.ai_intelligence.skills import tools as sk
@@ -190,7 +195,7 @@ def tool(agent: str | None = None) -> Any:
         "kb.search",
         "Knowledge base",
         "Search the organisation's own SOPs, runbooks and notes (internal knowledge base).",
-        "ai.execute",
+        KB_READ,
         {"query": "Words to look for (e.g. 'ransomware escalation contacts')"},
         run,
     )

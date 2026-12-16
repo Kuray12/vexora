@@ -1,12 +1,18 @@
 """Self-service password reset by e-mail.
 
 Off by default. It is offered only when an administrator enables it (Settings → Security), an
-e-mail notification channel is configured (its SMTP server sends the mail) and the public URL is
-set (the link in the mail points there).
+e-mail notification channel is pinned as the account e-mail channel in Settings → Security (its
+SMTP server sends the mail; never a channel picked automatically) and the public URL is set (the
+link in the mail points there). Both are changeable only with settings.manage.
 
 * The request endpoint always answers the same way, whether or not the account exists, and the
   e-mail is sent after the response, so neither the answer nor its timing reveals accounts.
 * Only active local accounts (with a password) get a mail. SSO accounts reset at their IdP.
+* The link host: when the operator pins ``VEXORA_PUBLIC_URL`` in the environment, links always
+  use it (an administrator with settings.manage cannot redirect them). Without a pin the
+  ``public_url`` setting is used, and accounts holding privileged permissions get no mail at
+  all: a settings.manage holder could otherwise point a Super Admin's reset link at a host
+  they control. Such accounts are reset by another administrator (Users → Reset password).
 * The token is 256 bits, stored as a SHA-256 hash, single use, valid for ``TOKEN_TTL``. A new
   request invalidates earlier tokens. Using it sets the password, clears a lockout and signs out
   every session. MFA is unchanged: the next sign-in still asks for the second factor.
@@ -16,8 +22,10 @@ from __future__ import annotations
 
 import html
 import logging
+import os
 import uuid
 from datetime import timedelta
+from urllib.parse import urlsplit
 
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -27,6 +35,8 @@ from vexora.api.errors import ValidationFailed
 from vexora.core.audit import service as audit
 from vexora.core.identity import auth_service
 from vexora.core.identity.models import PasswordResetToken, User
+from vexora.core.rbac import service as rbac
+from vexora.core.rbac.registry import PRIVILEGED_PERMISSION_CODES
 from vexora.core.security import passwords
 from vexora.core.security.tokens import hash_token, new_token
 from vexora.core.settings import service as settings_service
@@ -34,6 +44,31 @@ from vexora.db.base import utcnow
 
 log = logging.getLogger("vexora.identity.password_reset")
 TOKEN_TTL = timedelta(minutes=30)
+
+
+PINNED_URL_ENV = "VEXORA_PUBLIC_URL"
+
+
+def pinned_public_url() -> str | None:
+    """The operator-pinned public URL (environment, not changeable in the UI), if valid."""
+    from vexora.config import get_settings
+
+    # The process environment first (read live), then the settings (also covers the .env file).
+    raw = (os.environ.get(PINNED_URL_ENV) or get_settings().public_url or "").strip().rstrip("/")
+    if not raw:
+        return None
+    parts = urlsplit(raw)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        log.warning("%s is not an http(s) URL; ignored", PINNED_URL_ENV)
+        return None
+    return raw
+
+
+async def link_base(db: AsyncSession) -> str | None:
+    """Base URL of links in account e-mails and of SSO callbacks: the pin wins."""
+    from vexora.integrations.notify import service as notify
+
+    return pinned_public_url() or (await notify.settings(db))["public_url"] or None
 
 
 async def availability(db: AsyncSession) -> dict[str, bool]:
@@ -44,7 +79,7 @@ async def availability(db: AsyncSession) -> dict[str, bool]:
     return {
         "enabled": sec.self_service_password_reset,
         "mail_channel": await notify.account_mail_channel(db) is not None,
-        "public_url": bool((await notify.settings(db))["public_url"]),
+        "public_url": bool(await link_base(db)),
     }
 
 
@@ -87,6 +122,18 @@ async def request_reset(db: AsyncSession, ctx: RequestContext, identifier: str) 
         and user.auth_source == "local"
         and user.password_hash is not None
     )
+    pinned = pinned_public_url()
+    if (
+        eligible
+        and user is not None
+        and pinned is None
+        and await rbac.assigned_permissions(db, user.id) & PRIVILEGED_PERMISSION_CODES
+    ):
+        # The link host would come from a setting a lower administrator controls.
+        eligible = False
+        reason = "privileged_needs_pinned_url"
+    else:
+        reason = "unknown_user" if user is None else "not_eligible"
     if user is None or not eligible:
         audit.record(
             db,
@@ -96,7 +143,7 @@ async def request_reset(db: AsyncSession, ctx: RequestContext, identifier: str) 
             ctx=ctx,
             actor_user_id=user.id if user else None,
             actor_label=user.email if user else ident,
-            details={"reason": "unknown_user" if user is None else "not_eligible"},
+            details={"reason": reason},
         )
         await db.commit()
         return
@@ -116,7 +163,7 @@ async def request_reset(db: AsyncSession, ctx: RequestContext, identifier: str) 
             ip_address=ctx.ip,
         )
     )
-    base = str((await notify.settings(db))["public_url"]).rstrip("/")
+    base = str(pinned or (await notify.settings(db))["public_url"]).rstrip("/")
     subject, text, body = _mail(user.full_name, f"{base}/login/reset#token={token}")
     outcome, reason = "success", None
     try:

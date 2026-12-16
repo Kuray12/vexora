@@ -607,7 +607,9 @@ async def test_vendor_connector_lifecycle_via_api(app, monkeypatch, vendor: str)
             ).status_code == 409
         logs = (await adm.get("/api/v1/audit/logs", params={"category": "integrations"})).text
         assert "SuperSecret-Test-123" not in logs
-        assert (await adm.delete(f"/api/v1/integrations/connectors/{cid}")).status_code == 204
+        url = f"/api/v1/integrations/connectors/{cid}"
+        name = (await adm.get(url)).json()["name"]
+        assert (await adm.delete(url, params={"confirm_name": name})).status_code == 204
 
 
 # --------------------------------------------------------------------------- test before save

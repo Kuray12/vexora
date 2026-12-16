@@ -8,6 +8,7 @@ import { useState, type ReactNode } from "react"
 
 import { AlertStatusBadge, SeverityBadge, type AlertStatus } from "@/components/soc-operations/alerts/severity-badge"
 import { StatusControl } from "@/components/soc-operations/alerts/status-control"
+import { AssetContext } from "@/components/soc-operations/assets/asset-ui"
 import { RunStatusBadge } from "@/components/ai-intelligence/orchestration/status-badges"
 import { AI_ASSESSMENT } from "@/components/ai-intelligence/ai-report"
 import { Badge } from "@/components/ui/badge"
@@ -109,7 +110,7 @@ export function AlertDetailView() {
               <Fact k="Rule"><span className="font-mono">{a.rule_id ?? "—"}</span> · level {a.source_level ?? "?"}</Fact>
               <Fact k="Rule groups"><span className="flex flex-wrap gap-1">{a.rule_groups.length ? a.rule_groups.map((g) => <Badge key={g} variant="secondary" className="font-mono">{g}</Badge>) : "—"}</span></Fact>
               <Fact k="Category">{a.category}</Fact>
-              <Fact k="Asset"><span className="font-mono">{a.asset ?? "—"}</span></Fact>
+              <Fact k="Asset">{a.asset ? <AssetContext name={a.asset} /> : <span className="font-mono">—</span>}</Fact>
               {a.prescore != null && <Fact k="Pre-score"><span className="font-medium tabular">{a.prescore}</span>/100 <span className="text-xs text-muted-foreground">({(a.prescore_reasons ?? []).join("; ")})</span></Fact>}
               <Fact k="MITRE ATT&CK" wide>
                 <span className="flex flex-wrap items-center gap-1">{a.mitre_techniques.length ? a.mitre_techniques.map((x) => <Badge key={x} variant="outline" className="font-mono">{x}</Badge>) : "none tagged by source rule"}

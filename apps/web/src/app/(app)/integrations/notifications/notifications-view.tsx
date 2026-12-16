@@ -49,6 +49,7 @@ const EVENT_HINT: Record<string, string> = {
   case_verdict: "When a case gets a verdict (true/false positive, benign, inconclusive) from the AI or an analyst.",
   incident_opened: "When an incident is opened, by an analyst or automatically.",
   brand_lookalike: "When Brand Monitoring finds a high-risk lookalike of your domain (new, or newly risky).",
+  sla_breach: "When an incident or case target (acknowledge, contain, close, verdict) is about to be missed or has been missed. Severity follows the incident priority (P1 = critical).",
 }
 
 function KindIcon({ kind, size = 28 }: { kind: Kind; size?: number }) {
@@ -99,7 +100,8 @@ function ChannelsTab() {
   const d = q.data
   return (
     <div className="grid gap-5">
-      <PublicUrl value={d.settings.public_url} canEdit={can("integrations.update")} />
+      {/* also the base of password-reset and SSO links, so it is a platform setting */}
+      <PublicUrl value={d.settings.public_url} canEdit={can("settings.manage")} />
       <div className="grid gap-4 lg:grid-cols-2" data-testid="notification-channels">
         {KINDS.map((k) => {
           const mine = d.channels.filter((c) => c.kind === k.kind)
@@ -149,7 +151,7 @@ function PublicUrl({ value, canEdit }: { value: string | null; canEdit: boolean 
     <form className="flex flex-col gap-2 rounded-xl border bg-card p-4 sm:flex-row sm:items-end" onSubmit={(e: FormEvent) => { e.preventDefault(); save.mutate() }}>
       <div className="min-w-0 flex-1">
         <label htmlFor="public-url" className="flex items-center gap-1.5 text-xs font-medium"><Link2 className="size-3.5" /> VEXORA address for links in notifications</label>
-        <p className="mb-2 mt-0.5 text-[11px] text-muted-foreground">Each notification links to the alert, case or incident. Leave empty to send messages without links.</p>
+        <p className="mb-2 mt-0.5 text-[11px] text-muted-foreground">Each notification links to the alert, case or incident. Leave empty to send messages without links. Also used for password-reset and SSO links; changing it needs the “Change platform settings” permission.</p>
         <Input id="public-url" placeholder="https://vexora.example.com" value={url} disabled={!canEdit} onChange={(e) => setUrl(e.target.value)} />
       </div>
       {canEdit && <Button type="submit" variant="outline" disabled={save.isPending || url.trim() === (value ?? "")}>{save.isPending && <Loader2 className="size-3.5 animate-spin" />} Save</Button>}

@@ -114,6 +114,14 @@ async def _run_response() -> None:
             await playbooks.run_auto(db)
         async with get_sessionmaker()() as db:
             await service.expire_due(db)
+        from vexora.soc_operations import sla
+
+        async with get_sessionmaker()() as db:
+            try:  # stamp SLA due times, notify targets at risk / breached (once each)
+                await asyncio.wait_for(sla.tick(db), timeout=50)
+            except Exception:
+                log.exception("SLA check failed")
+                await db.rollback()
         from vexora.core import retention
 
         async with get_sessionmaker()() as db:
@@ -127,6 +135,7 @@ async def _run_response() -> None:
 
 
 BRAND_EVERY = 60.0  # brand monitoring: discovery, CT and lookalike checks when due
+ASSETS_EVERY = 300.0  # asset inventory discovery (alerts; Velociraptor every 6 h)
 
 
 async def _run_brand() -> None:
@@ -137,6 +146,16 @@ async def _run_brand() -> None:
             await asyncio.wait_for(brand.tick(db), timeout=1200)
     except Exception:
         log.exception("brand monitoring cycle crashed")
+
+
+async def _run_assets() -> None:
+    from vexora.soc_operations.assets import service as assets
+
+    try:
+        async with get_sessionmaker()() as db:
+            await asyncio.wait_for(assets.run_discovery(db), timeout=600)
+    except Exception:
+        log.exception("asset discovery crashed")
 
 
 async def run_worker(concurrency: int = 4, poll_seconds: float = 1.0) -> None:
@@ -160,6 +179,8 @@ async def run_worker(concurrency: int = 4, poll_seconds: float = 1.0) -> None:
     resp_task: asyncio.Task[None] | None = None
     last_brand = 0.0
     brand_task: asyncio.Task[None] | None = None
+    last_assets = 0.0
+    assets_task: asyncio.Task[None] | None = None
     agent_task: asyncio.Task[None] | None = None
     log.info("worker started", extra={"worker_id": worker_id, "concurrency": concurrency})
     while not stop.is_set():
@@ -216,6 +237,9 @@ async def run_worker(concurrency: int = 4, poll_seconds: float = 1.0) -> None:
             if now - last_brand >= BRAND_EVERY and (brand_task is None or brand_task.done()):
                 brand_task = asyncio.create_task(_run_brand())
                 last_brand = now
+            if now - last_assets >= ASSETS_EVERY and (assets_task is None or assets_task.done()):
+                assets_task = asyncio.create_task(_run_assets())
+                last_assets = now
             free_an = MAX_PARALLEL_ANALYSES - len(analysis_tasks)
             if free_an > 0:
                 from vexora.soc_operations.investigations import analysis
@@ -248,6 +272,7 @@ async def run_worker(concurrency: int = 4, poll_seconds: float = 1.0) -> None:
         | analysis_tasks
         | ({det_task} if det_task and not det_task.done() else set())
         | ({brand_task} if brand_task and not brand_task.done() else set())
+        | ({assets_task} if assets_task and not assets_task.done() else set())
     )
     if pending:
         await asyncio.wait(pending, timeout=30)

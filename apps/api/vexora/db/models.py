@@ -20,6 +20,7 @@ from vexora.ai_intelligence.orchestration.models import (
 from vexora.ai_intelligence.skills.models import Skill, SkillRun, TrustedPublisher
 from vexora.automation.response.feed.models import BlocklistEntry, BlocklistFeed
 from vexora.automation.response.models import Playbook, PlaybookRun, ResponseAction
+from vexora.core.archive import RetentionArchive
 from vexora.core.audit.models import AuditLog
 from vexora.core.identity.models import (
     IdentityProvider,
@@ -39,6 +40,7 @@ from vexora.integrations.syslog.models import SyslogMessage
 from vexora.reporting.dashboard.models import DashboardLayout
 from vexora.reporting.reports.models import Report
 from vexora.soc_operations.alerts.models import Alert
+from vexora.soc_operations.assets.models import Asset
 from vexora.soc_operations.correlation.models import AlertEntity, Entity
 from vexora.soc_operations.incidents.models import (
     Incident,
@@ -90,6 +92,7 @@ __all__ = [
     "AlertEntity",
     "AnalyticBaseline",
     "AnalyticRule",
+    "Asset",
     "AttackTechnique",
     "AuditLog",
     "Base",
@@ -138,6 +141,7 @@ __all__ = [
     "PlaybookRun",
     "Report",
     "ResponseAction",
+    "RetentionArchive",
     "Role",
     "RolePermission",
     "SavedHunt",

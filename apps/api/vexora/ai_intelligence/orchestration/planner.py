@@ -9,7 +9,6 @@ or on trigger facts. Every step carries the rationale shown to analysts.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from typing import Any
 
 from vexora.ai_intelligence.orchestration.classification import Classification
@@ -103,7 +102,6 @@ SCHEDULED_ROUTES: dict[str, tuple[str, str, str]] = {
         "Scheduled reassessment of open incidents",
     ),
     "posture_report": ("reporting_analyst", "operations_report", "Scheduled SOC operations report"),
-    "devsecops_review": ("devsecops_analyst", "pipeline_review", "Scheduled CI/CD security review"),
 }
 
 
@@ -131,23 +129,8 @@ def plan(trigger: Trigger, c: Classification) -> Plan:
         return Plan([S(1, agent, task, why)])
 
     if ec == "authorized_assessment":
-        scope = trigger.scope
-        if scope is None:
-            return Plan([], "assessment requests require an explicit authorised scope")
-        if scope.valid_until <= datetime.now(UTC):
-            return Plan([], "the authorised assessment scope has expired")
-        return Plan(
-            [
-                S(
-                    1,
-                    "penetration_tester",
-                    "scoped_assessment",
-                    f"Authorised scope {scope.authorization_ref} covering "
-                    f"{len(scope.targets)} target(s); intrusive actions still require an "
-                    "approved execution policy.",
-                )
-            ]
-        )
+        # Offensive testing is out of VEXORA's scope: no agent performs it.
+        return Plan([], "security assessments (penetration testing) are not offered by VEXORA")
 
     if ec == "detection_quality":
         return Plan(

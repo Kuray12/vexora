@@ -167,6 +167,7 @@ test("user enrols MFA and must use it at next sign-in", async ({ page, baseURL }
   await expect(nav.getByRole("link")).toHaveCount(1)
 
   await page.goto("/account")
+  await page.locator("#mfa-enroll-pw").fill(pw) // enrolment needs the password again
   await page.getByRole("button", { name: "Set up authenticator" }).click()
   const secret = ((await page.getByTestId("mfa-secret").textContent()) ?? "").replace(/\s/g, "")
   expect(secret.length).toBeGreaterThanOrEqual(16)

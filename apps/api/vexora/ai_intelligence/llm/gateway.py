@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import time
 import uuid
 from dataclasses import dataclass
@@ -200,6 +201,24 @@ async def generate(
     raise last
 
 
+# A masking placeholder such as <HOST_1> is left as written (the system prompt tells the
+# model to copy it with its angle brackets); every other '<' or '>' is escaped.
+_FENCE_RX = re.compile(r"<(?:USER|HOST|IP|DOMAIN|URL|EMAIL)_\d+>|[<>]")
+_FENCE_ESC = {"<": "\\u003c", ">": "\\u003e"}
+
+
+def fence_json(payload: Any) -> str:
+    """JSON-encode evidence for the <evidence> fence.
+
+    '<' and '>' are written as JSON unicode escapes, so ingested text (alert fields,
+    KB passages, log lines) can never contain a literal '</evidence>' or '<evidence>'
+    that would close or reopen the fence. Both characters only occur inside JSON
+    strings, so the result is equivalent JSON: json.loads() returns the same values.
+    """
+    text = json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str)
+    return _FENCE_RX.sub(lambda m: _FENCE_ESC.get(m.group(0), m.group(0)), text)
+
+
 async def _generate_once(
     provider_id: uuid.UUID,
     *,
@@ -243,10 +262,7 @@ async def _generate_once(
     asked = ""
     if question:
         asked = f"\n\nAnalyst question:\n{masker.mask(question) if pseudo else question}"
-    prompt = (
-        f"{instructions}{asked}\n\n<evidence>\n"
-        f"{json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str)}\n</evidence>"
-    )
+    prompt = f"{instructions}{asked}\n\n<evidence>\n{fence_json(payload)}\n</evidence>"
     schema = strict_schema(output_model)
     messages = [{"role": "user", "content": prompt}]
     system_prompt = f"{BASE_SYSTEM}\n\n{system}"

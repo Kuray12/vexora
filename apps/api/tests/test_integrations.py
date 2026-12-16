@@ -404,7 +404,14 @@ async def test_connector_api_rbac_and_secret_handling(app, monkeypatch) -> None:
         ] == "confirm_name_required"
         wrong = await adm.patch(url, json={**change, "confirm_name": body["name"].lower()})
         assert wrong.status_code == 422
-        edited = await adm.patch(url, json={**change, "confirm_name": body["name"]})
+        # A new endpoint needs the credentials re-entered (they never follow the URL).
+        kept = await adm.patch(url, json={**change, "confirm_name": body["name"]})
+        assert kept.status_code == 422
+        assert kept.json()["error"]["code"] == "credentials_required_on_endpoint_change"
+        edited = await adm.patch(
+            url,
+            json={**change, "confirm_name": body["name"], "credentials": body["credentials"]},
+        )
         assert edited.status_code == 200, edited.text
         e = edited.json()
         assert e["config"]["url"] == "https://other-indexer.test.invalid:9200"
@@ -436,7 +443,12 @@ async def test_connector_api_rbac_and_secret_handling(app, monkeypatch) -> None:
         jobs = (await aud.get(f"/api/v1/integrations/connectors/{cid}/jobs")).json()
         assert jobs["items"][0]["inserted"] == 3
 
-        assert (await adm.delete(f"/api/v1/integrations/connectors/{cid}")).status_code == 204
+        url = f"/api/v1/integrations/connectors/{cid}"
+        name = (await adm.get(url)).json()["name"]
+        # Deleting needs the connector's name retyped, like editing.
+        assert (await adm.delete(url)).status_code == 422
+        assert (await adm.delete(url, params={"confirm_name": name + " x"})).status_code == 422
+        assert (await adm.delete(url, params={"confirm_name": name})).status_code == 204
         # Alerts are kept as historical evidence.
         async with get_sessionmaker()() as db:
             kept = (

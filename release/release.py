@@ -5,7 +5,14 @@
   keygen  --out DIR                       new Ed25519 release key (private stays offline)
   build   --version X --registry R [--push]  build api/web/updater images, write manifest
   sign    --version X --key PEM [--severity security|bugfix|feature] [--min 1.0.0]
-  feed    --version X --channel stable|beta  add the signed release to dist/feeds/<ch>.json
+  feed    --version X --channel stable|beta [--key PEM] [--valid-days 14]
+                                          add the signed release to dist/feeds/<ch>.json
+  refresh --channel stable|beta --key PEM [--valid-days 14]
+                                          re-sign the feed's freshness statement only
+
+With --key the feed carries a signed freshness statement (issued_at / expires): clients
+refuse an expired or rolled-back feed, so re-publish (``refresh``) before it expires.
+Without --key the feed works as before and clients show a warning.
   bundle  --version X                     offline bundle for air-gapped clients
 
 Outputs go to dist/<version>/ (git-ignored). Publish dist/feeds/*.json to the update URL
@@ -113,7 +120,11 @@ def cmd_sign(a: argparse.Namespace) -> None:
 
 def cmd_feed(a: argparse.Namespace) -> None:
     signed = json.loads((DIST / a.version / "release.json").read_text(encoding="utf-8"))
-    releases.verify(signed)  # only publish what a client would accept
+    m = releases.verify(signed)  # only publish what a client would accept
+    try:  # the feed file is not signed: a client trusts only the signed manifest channel
+        releases.check_channel(m, a.channel)
+    except releases.ReleaseError as exc:
+        raise SystemExit(f"refusing to add it to the {a.channel} feed: {exc}") from exc
     feeds = DIST / "feeds"
     feeds.mkdir(parents=True, exist_ok=True)
     path = feeds / f"{a.channel}.json"
@@ -121,8 +132,30 @@ def cmd_feed(a: argparse.Namespace) -> None:
     rest = [r for r in feed["releases"] if r["manifest"]["version"] != a.version]
     feed = {"channel": a.channel, "updated_at": datetime.now(UTC).isoformat(),
             "releases": [signed, *rest][:20]}
-    path.write_text(json.dumps(feed, indent=2), encoding="utf-8")
+    _write_feed(path, feed, a)
     print(f"{path}: {len(feed['releases'])} release(s); publish it to <feed URL>/{a.channel}.json")
+
+
+def _write_feed(path: Path, feed: dict, a: argparse.Namespace) -> None:
+    feed.pop("freshness", None)
+    if a.key:
+        feed["freshness"] = releases.sign_feed(
+            a.channel, Path(a.key).read_text(encoding="utf-8"), a.valid_days
+        )
+        print(f"freshness statement valid until {feed['freshness']['statement']['expires']}")
+    else:
+        print("warning: no --key, the feed carries no signed freshness statement")
+    path.write_text(json.dumps(feed, indent=2), encoding="utf-8")
+
+
+def cmd_refresh(a: argparse.Namespace) -> None:
+    path = DIST / "feeds" / f"{a.channel}.json"
+    if not path.exists():
+        raise SystemExit(f"{path} does not exist")
+    feed = json.loads(path.read_text(encoding="utf-8"))
+    feed["updated_at"] = datetime.now(UTC).isoformat()
+    _write_feed(path, feed, a)
+    print(f"{path}: publish it to <feed URL>/{a.channel}.json")
 
 
 def cmd_bundle(a: argparse.Namespace) -> None:
@@ -158,11 +191,17 @@ def main() -> None:
     f = sub.add_parser("feed")
     f.add_argument("--version", required=True)
     f.add_argument("--channel", choices=["stable", "beta"], default="stable")
+    f.add_argument("--key", default=None, help="release key: sign the feed freshness")
+    f.add_argument("--valid-days", type=int, default=releases.FEED_DEFAULT_VALID_DAYS)
+    r = sub.add_parser("refresh")
+    r.add_argument("--channel", choices=["stable", "beta"], default="stable")
+    r.add_argument("--key", required=True)
+    r.add_argument("--valid-days", type=int, default=releases.FEED_DEFAULT_VALID_DAYS)
     o = sub.add_parser("bundle")
     o.add_argument("--version", required=True)
     a = p.parse_args()
     {"keygen": cmd_keygen, "build": cmd_build, "sign": cmd_sign, "feed": cmd_feed,
-     "bundle": cmd_bundle}[a.cmd](a)
+     "refresh": cmd_refresh, "bundle": cmd_bundle}[a.cmd](a)
 
 
 if __name__ == "__main__":

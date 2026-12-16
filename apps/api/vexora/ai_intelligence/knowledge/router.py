@@ -20,7 +20,7 @@ from vexora.db.session import get_db
 
 router = APIRouter(prefix="/knowledge", tags=["knowledge"])
 DB = Annotated[AsyncSession, Depends(get_db)]
-READ = require_permission("ai.read")
+READ = require_permission(service.KB_READ)
 MANAGE = require_permission("ai.manage")
 MAX_UPLOAD = 15_000_000
 

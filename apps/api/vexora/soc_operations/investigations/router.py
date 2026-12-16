@@ -14,8 +14,10 @@ from vexora.api.pagination import Page, PageParams, page_params
 from vexora.core.audit import service as audit
 from vexora.core.identity.deps import AuthContext, require_permission
 from vexora.core.identity.models import User
+from vexora.core.settings import service as settings_service
 from vexora.db.base import utcnow
 from vexora.db.session import get_db
+from vexora.soc_operations import sla
 from vexora.soc_operations.alerts.models import Alert
 from vexora.soc_operations.investigations import service
 from vexora.soc_operations.investigations.models import (
@@ -92,6 +94,7 @@ class InvestigationOut(BaseModel):
     updated_at: datetime
     concluded_at: datetime | None
     closed_at: datetime | None
+    sla: dict[str, Any] | None = None
 
 
 async def _users(db: AsyncSession, ids: set[uuid.UUID | None]) -> dict[uuid.UUID, dict[str, Any]]:
@@ -137,6 +140,8 @@ async def _out(db: AsyncSession, rows: list[Investigation]) -> list[Investigatio
         ).all():
             if assessment:
                 verdicts[iid] = assessment  # ordered: the latest wins
+    at_risk = (await settings_service.load(db)).sla.at_risk_percent
+    now = utcnow()
     return [
         InvestigationOut(
             id=r.id,
@@ -158,6 +163,7 @@ async def _out(db: AsyncSession, rows: list[Investigation]) -> list[Investigatio
             updated_at=r.updated_at,
             concluded_at=r.concluded_at,
             closed_at=r.closed_at,
+            sla=sla.case_sla(r, now, at_risk),
         )
         for r in rows
     ]
@@ -187,8 +193,15 @@ async def list_investigations(
     origin: Annotated[list[str] | None, Query()] = None,
     severity: Annotated[list[str] | None, Query()] = None,
     alert_id: uuid.UUID | None = None,
+    sla_state: Annotated[Literal["breached", "at_risk"] | None, Query(alias="sla")] = None,
 ) -> Page[InvestigationOut]:
     stmt = select(Investigation)
+    if sla_state:
+        at_risk = (await settings_service.load(db)).sla.at_risk_percent
+        stmt = stmt.where(
+            Investigation.status.in_(("open", "in_progress")),
+            sla.case_state_filter(sla_state, utcnow(), at_risk),
+        )
     if unassigned:
         stmt = stmt.where(Investigation.assignee_id.is_(None))
     if origin:
@@ -269,7 +282,25 @@ async def investigation_stats(
             "automatic": int(queue[3]),
             "opened_24h": int(queue[4]),
         },
+        "sla": await _sla_stats(db),
     }
+
+
+async def _sla_stats(db: AsyncSession) -> dict[str, Any]:
+    p = (await settings_service.load(db)).sla
+    now = utcnow()
+    active = Investigation.status.in_(("open", "in_progress"))
+    out: dict[str, Any] = {"enabled": p.enabled}
+    for state in ("breached", "at_risk"):
+        out[f"open_{state}"] = int(
+            await db.scalar(
+                select(func.count())
+                .select_from(Investigation)
+                .where(active, sla.case_state_filter(state, now, p.at_risk_percent))
+            )
+            or 0
+        )
+    return out
 
 
 @router.post("/auto/backfill")
@@ -314,8 +345,14 @@ async def create_investigation(
 
 @router.get("/{iid}")
 async def get_investigation(
-    iid: uuid.UUID, db: DB, _: AuthContext = Depends(require_permission("investigation.read"))
+    iid: uuid.UUID, db: DB, auth: AuthContext = Depends(require_permission("investigation.read"))
 ) -> dict[str, Any]:
+    """Case detail. The alert list needs alerts.read and the asset inventory details (owner,
+    environment, criticality) need assets.read; without them those parts are withheld and
+    ``alerts_restricted`` / ``assets_restricted`` say why. Entities and the risk score are
+    part of the case itself and stay visible."""
+    can_alerts = "alerts.read" in auth.permissions
+    can_assets = "assets.read" in auth.permissions
     inv = await _get(db, iid)
     alerts = (
         await db.scalars(
@@ -345,8 +382,21 @@ async def get_investigation(
     for a in alerts:
         for e in a.entities:
             entities[(e["type"], e["value"])] = entities.get((e["type"], e["value"]), 0) + 1
+    from vexora.soc_operations.assets import service as asset_service
     from vexora.soc_operations.investigations import risk
 
+    names = {a.asset for a in alerts if a.asset} | {v for (t, v) in entities if t == "host"}
+    inventory = await asset_service.match(db, sorted(names)[:200])
+    assets_out = {
+        a.id: {
+            "id": a.id,
+            "hostname": a.hostname,
+            "criticality": a.criticality if can_assets else None,
+            "environment": a.environment if can_assets else None,
+            "owner": a.owner if can_assets else None,
+        }
+        for a in inventory.values()
+    }
     latest = next((e for e in reversed(entries) if e.kind == "ai_analysis"), None)
     return {
         **(await _out(db, [inv]))[0].model_dump(),
@@ -355,7 +405,14 @@ async def get_investigation(
             verdict=inv.verdict,
             alerts=list(alerts),
             analysis=(latest.data or {}) if latest else None,
+            asset_criticality={
+                a.hostname: a.criticality for a in inventory.values() if a.criticality
+            },
         ),
+        "assets": list(assets_out.values()),
+        "asset_names": {k: a.id for k, a in inventory.items()},
+        "alerts_restricted": not can_alerts,
+        "assets_restricted": not can_assets,
         "alerts": [
             {
                 "id": a.id,
@@ -370,7 +427,7 @@ async def get_investigation(
                 "prescore": a.prescore,
                 "prescore_reasons": a.prescore_reasons,
             }
-            for a in alerts
+            for a in (alerts if can_alerts else [])
         ],
         "entities": [
             {"type": t, "value": v, "alerts": n}

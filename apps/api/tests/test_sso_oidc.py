@@ -268,6 +268,7 @@ async def test_sso_rejects_forged_or_mismatched_tokens(app, idp: FakeIdP) -> Non
         idp.claims = {
             "sub": "s-forge",
             "email": f"f-{uuid.uuid4().hex[:6]}@corp.example.test",
+            "email_verified": True,
             "groups": ["soc-l1"],
         }
         # wrong state
@@ -309,13 +310,19 @@ async def test_sso_never_takes_over_local_accounts(app, idp: FakeIdP) -> None:  
         await login(admin, await make_user("super_admin"))
         local = await make_user("viewer")
         p = await _provider(admin, auto_create=False)
-        idp.claims = {"sub": "s-local", "email": local.email, "groups": ["soc-l1"]}
+        idp.claims = {
+            "sub": "s-local",
+            "email": local.email,
+            "email_verified": True,
+            "groups": ["soc-l1"],
+        }
         assert (await _sso(c, idp, p["key"])).headers[
             "location"
         ] == "/login?sso_error=local_account"
         idp.claims = {
             "sub": "s-new",
             "email": f"n-{uuid.uuid4().hex[:6]}@corp.example.test",
+            "email_verified": True,
             "groups": ["soc-l1"],
         }
         assert (await _sso(c, idp, p["key"])).headers["location"] == "/login?sso_error=no_account"
@@ -348,7 +355,12 @@ async def test_sso_and_vexora_mfa(app, idp: FakeIdP) -> None:  # type: ignore[no
         await login(admin, await make_user("super_admin"))
         p = await _provider(admin)
         email = f"m-{uuid.uuid4().hex[:6]}@corp.example.test"
-        idp.claims = {"sub": f"s-{uuid.uuid4().hex}", "email": email, "groups": ["soc-l1"]}
+        idp.claims = {
+            "sub": f"s-{uuid.uuid4().hex}",
+            "email": email,
+            "email_verified": True,
+            "groups": ["soc-l1"],
+        }
         assert (await _sso(c, idp, p["key"])).headers["location"] == "/alerts"
         c.headers["X-CSRF-Token"] = c.cookies.get("vexora_csrf") or ""
         secret = (await c.post("/api/v1/auth/mfa/setup")).json()["secret"]

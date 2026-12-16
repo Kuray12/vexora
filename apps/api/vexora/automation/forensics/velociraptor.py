@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from collections.abc import Callable
 from typing import Any
 
@@ -25,6 +26,8 @@ import yaml
 
 from vexora.automation.response.adapters import Plan
 from vexora.integrations.connectors.base import CheckResult, ConnectorError, TestResult
+
+_CLIENT_ID_RE = re.compile(r"^C\.[0-9a-fA-F]{8,32}$")
 
 ALLOWED_ARTIFACTS: dict[str, str] = {
     "Generic.Client.Info": "Client information (OS, users, network)",
@@ -160,19 +163,32 @@ class Velociraptor:
         return TestResult(True, checks)
 
     async def _client(self, host: str) -> dict[str, Any]:
+        """Resolve a response target to exactly one client: the host name (case-insensitive)
+        or the client id must match exactly. The server's 'host:' search is a prefix/fuzzy
+        search, so its other rows ('web' finding 'web01') are never used as a target."""
+        by_id = bool(_CLIENT_ID_RE.match(host))
+        source = "clients(client_id=Host)" if by_id else "clients(search='host:' + Host)"
         rows = await self.query(
             [
                 (
                     "client",
-                    "SELECT client_id, os_info.hostname AS hostname, os_info.system AS os, "
-                    "last_seen_at FROM clients(search='host:' + Host)",
+                    "SELECT client_id, os_info.hostname AS hostname, os_info.system AS os, "  # noqa: S608 (constants only; the host goes in via env)
+                    f"last_seen_at FROM {source}",
                 )
             ],
             {"Host": host},
         )
-        exact = [r for r in rows if str(r.get("hostname", "")).lower() == host.lower()] or rows
+        want = host.lower()
+        exact = [
+            r
+            for r in rows
+            if str(r.get("hostname", "")).lower() == want
+            or str(r.get("client_id", "")).lower() == want
+        ]
         if not exact:
-            raise ConnectorError(f"no Velociraptor client with host name '{host}'")
+            raise ConnectorError(
+                f"no Velociraptor client with exactly the host name or client id '{host}'"
+            )
         if len(exact) > 1:
             raise ConnectorError(
                 f"{len(exact)} Velociraptor clients are named '{host}'; refusing to guess"

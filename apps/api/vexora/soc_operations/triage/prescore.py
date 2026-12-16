@@ -8,7 +8,8 @@ Signals:
 * rarity of this rule on this asset in the last 7 days (first time = much more interesting),
 * entities matching threat intelligence indicators,
 * high-risk ATT&CK tactics (credential access, lateral movement, exfiltration, impact, C2),
-* volume: very noisy rule/asset combinations are scored down.
+* volume: very noisy rule/asset combinations are scored down,
+* the asset's business criticality from the asset inventory (critical +20, high +10, low -5).
 """
 
 from __future__ import annotations
@@ -72,6 +73,9 @@ async def batch(db: AsyncSession, alerts: list[dict[str, Any]]) -> list[tuple[in
                 )
             ).all()
         }
+    from vexora.soc_operations.assets import service as assets
+
+    inventory = await assets.match(db, list({str(a["asset"]) for a in alerts if a.get("asset")}))
     out: list[tuple[int, list[str]]] = []
     for a in alerts:
         sev = str(a.get("severity") or "medium")
@@ -100,5 +104,9 @@ async def batch(db: AsyncSession, alerts: list[dict[str, Any]]) -> list[tuple[in
         if tactics:
             score += 10
             why.append("high-risk tactic: " + ", ".join(sorted(tactics)))
+        pts, reason = assets.criticality_reason(inventory.get(str(a.get("asset") or "")))
+        if reason:
+            score += pts
+            why.append(reason)
         out.append((max(0, min(100, score)), why))
     return out

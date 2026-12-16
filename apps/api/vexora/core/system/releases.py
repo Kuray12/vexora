@@ -10,6 +10,17 @@ whether the image came from a registry or from an offline bundle.
 
 A feed (one per channel) is ``{"channel": "stable", "releases": [<signed release>, ...]}``,
 hosted as a static file anywhere reachable over HTTPS. Platforms only ever pull from it.
+
+The feed file itself is not signed, so which channel a release belongs to is taken from the
+*signed* ``manifest.channel`` only: a stable installation accepts stable releases only, a
+beta installation accepts beta and stable releases (``CHANNEL_ACCEPTS``).
+
+Freshness: a feed may carry a signed statement ``"freshness": {"statement": {"product",
+"channel", "issued_at", "expires"}, "signature", "key_id"}`` (``release.py feed`` / ``release.py
+refresh``). When present it must verify, name this channel, not be expired and not be older
+than a statement already seen, so a feed host cannot freeze an installation on a stale feed
+(hiding a security release). Feeds without it still work; the check result then carries a
+warning (``feed_signed: false``).
 """
 
 from __future__ import annotations
@@ -19,6 +30,7 @@ import hashlib
 import json
 import os
 import re
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
@@ -30,6 +42,13 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 KEYS_DIR = Path(__file__).parent / "release_keys"
 SEMVER = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$")
 IMAGE_ID = r"^sha256:[0-9a-f]{64}$"
+# configured update channel -> signed manifest channels it may install
+FEED_CLOCK_SKEW = timedelta(minutes=10)
+FEED_DEFAULT_VALID_DAYS = 14
+CHANNEL_ACCEPTS: dict[str, frozenset[str]] = {
+    "stable": frozenset({"stable"}),
+    "beta": frozenset({"stable", "beta"}),
+}
 
 
 class ReleaseError(Exception):
@@ -54,6 +73,16 @@ class Manifest(BaseModel):
     summary: str = Field(max_length=500)
     notes: str = Field(default="", max_length=20_000)  # release notes (markdown)
     images: dict[Literal["api", "web", "updater"], Image]
+
+
+class FeedStatement(BaseModel):
+    """Signed freshness statement of a feed (``feed["freshness"]["statement"]``)."""
+
+    model_config = ConfigDict(extra="forbid")
+    product: Literal["vexora"] = "vexora"
+    channel: Literal["stable", "beta"]
+    issued_at: str = Field(max_length=40)
+    expires: str = Field(max_length=40)
 
 
 # --------------------------------------------------------------------------- versions
@@ -132,6 +161,20 @@ def keygen() -> tuple[str, str]:
     return pem, public_b64(k.public_key())
 
 
+def _check_signature(
+    body: Any, sig: Any, kid: Any, keys: dict[str, Ed25519PublicKey], what: str
+) -> None:
+    pub = keys.get(kid) if isinstance(kid, str) else None
+    if pub is None:
+        raise ReleaseError(f"{what} signed by an unknown key ({str(kid)[:16]})")
+    if not isinstance(body, dict):
+        raise ReleaseError(f"not a signed VEXORA {what}")
+    try:
+        pub.verify(base64.b64decode(sig), canonical(body))
+    except (InvalidSignature, ValueError, TypeError) as exc:
+        raise ReleaseError(f"{what} signature is invalid (tampered or wrong key)") from exc
+
+
 def verify(signed: dict[str, Any], keys: dict[str, Ed25519PublicKey] | None = None) -> Manifest:
     """The manifest of a signed release, or ReleaseError. Never trusts an unsigned field."""
     keys = trusted_keys() if keys is None else keys
@@ -141,35 +184,130 @@ def verify(signed: dict[str, Any], keys: dict[str, Ed25519PublicKey] | None = No
         manifest, sig, kid = signed["manifest"], signed["signature"], signed["key_id"]
     except (KeyError, TypeError) as exc:
         raise ReleaseError("not a signed VEXORA release") from exc
-    pub = keys.get(kid)
-    if pub is None:
-        raise ReleaseError(f"release signed by an unknown key ({str(kid)[:16]})")
-    try:
-        pub.verify(base64.b64decode(sig), canonical(manifest))
-    except (InvalidSignature, ValueError, TypeError) as exc:
-        raise ReleaseError("release signature is invalid (tampered or wrong key)") from exc
+    _check_signature(manifest, sig, kid, keys, "release")
     try:
         return Manifest.model_validate(manifest)
     except ValidationError as exc:
         raise ReleaseError(f"release manifest is malformed: {exc.errors()[0]['msg']}") from exc
 
 
+def check_channel(manifest: Manifest, channel: str) -> None:
+    """ReleaseError unless the signed manifest channel may be installed on ``channel``."""
+    if manifest.channel not in CHANNEL_ACCEPTS.get(channel, frozenset()):
+        raise ReleaseError(
+            f"release {manifest.version} is signed for the {manifest.channel} channel, "
+            f"not for this installation's {channel} channel"
+        )
+
+
 # --------------------------------------------------------------------------- feed
 
 
+def _when(v: str) -> datetime:
+    try:
+        dt = datetime.fromisoformat(v.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ReleaseError("feed freshness statement has an invalid date") from exc
+    if dt.tzinfo is None:
+        raise ReleaseError("feed freshness statement dates must carry a time zone")
+    return dt
+
+
+def sign_feed(
+    channel: str,
+    private_pem: str,
+    valid_days: int = FEED_DEFAULT_VALID_DAYS,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Signed freshness statement for a feed (release tooling; never run on a client)."""
+    key = serialization.load_pem_private_key(private_pem.encode(), password=None)
+    if not isinstance(key, Ed25519PrivateKey):
+        raise ReleaseError("the release key must be an Ed25519 private key")
+    now = now or datetime.now(UTC)
+    st = FeedStatement(
+        channel=channel,  # type: ignore[arg-type]
+        issued_at=now.isoformat(timespec="seconds"),
+        expires=(now + timedelta(days=valid_days)).isoformat(timespec="seconds"),
+    ).model_dump()
+    return {
+        "statement": st,
+        "signature": base64.b64encode(key.sign(canonical(st))).decode(),
+        "key_id": key_id(public_b64(key.public_key())),
+    }
+
+
+def check_freshness(
+    feed: dict[str, Any],
+    channel: str,
+    keys: dict[str, Ed25519PublicKey] | None = None,
+    now: datetime | None = None,
+    seen_issued_at: str | None = None,
+) -> dict[str, Any]:
+    """Verify the feed's signed freshness statement, when it has one (ReleaseError if bad)."""
+    block = feed.get("freshness")
+    if block is None:
+        if seen_issued_at:  # it was signed before: a stripped statement is a downgrade
+            raise ReleaseError("the update feed no longer carries its signed freshness statement")
+        return {
+            "feed_signed": False,
+            "feed_warning": "The update feed carries no signed freshness statement, so a "
+            "stale (frozen) feed cannot be detected; ask the publisher to sign it.",
+        }
+    keys = trusted_keys() if keys is None else keys
+    if not isinstance(block, dict):
+        raise ReleaseError("feed freshness statement is malformed")
+    body = block.get("statement")
+    _check_signature(body, block.get("signature"), block.get("key_id"), keys, "feed")
+    try:
+        st = FeedStatement.model_validate(body)
+    except ValidationError as exc:
+        raise ReleaseError("feed freshness statement is malformed") from exc
+    if st.channel != channel:
+        raise ReleaseError(f"the update feed is signed for the {st.channel} channel")
+    now = now or datetime.now(UTC)
+    issued, expires = _when(st.issued_at), _when(st.expires)
+    if issued > now + FEED_CLOCK_SKEW:
+        raise ReleaseError("the update feed is dated in the future (check the server clock)")
+    if now > expires:
+        raise ReleaseError(
+            f"the update feed expired on {st.expires}: the feed host is serving a stale feed"
+        )
+    if seen_issued_at:
+        try:
+            older = issued < _when(seen_issued_at)
+        except ReleaseError:
+            older = False
+        if older:
+            raise ReleaseError("the update feed is older than one already seen (rolled back)")
+    return {"feed_signed": True, "feed_issued_at": st.issued_at, "feed_expires": st.expires}
+
+
 def plan(
-    feed: dict[str, Any], current: str, keys: dict[str, Ed25519PublicKey] | None = None
+    feed: dict[str, Any],
+    current: str,
+    keys: dict[str, Ed25519PublicKey] | None = None,
+    channel: str = "stable",
+    now: datetime | None = None,
+    seen_issued_at: str | None = None,
 ) -> dict[str, Any]:
     """Newest release reachable from ``current``: verified releases only.
+
+    The feed's signed freshness statement is checked first (``check_freshness``).
+
+    Only releases whose signed channel is accepted on ``channel`` are considered; anything
+    else in the feed is rejected like a bad signature.
 
     If the newest release requires a newer starting version (``min_upgrade_from``), the
     newest *intermediate* release that can be installed now is offered instead.
     """
+    fresh = check_freshness(feed, channel, keys, now, seen_issued_at)
     verified: list[tuple[Manifest, dict[str, Any]]] = []
     rejected: list[str] = []
     for item in feed.get("releases") or []:
         try:
-            verified.append((verify(item, keys), item))
+            m = verify(item, keys)
+            check_channel(m, channel)
+            verified.append((m, item))
         except ReleaseError as exc:
             rejected.append(str(exc))
     candidates = sorted(
@@ -194,4 +332,5 @@ def plan(
         ),
         "security_pending": any(m.severity == "security" for m, _ in candidates),
         "rejected": rejected[:5],
+        **fresh,
     }

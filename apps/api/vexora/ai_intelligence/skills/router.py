@@ -102,6 +102,48 @@ def _orchestrator_fit(s: Skill) -> dict[str, Any] | None:
     return {"runnable": reason is None, "reason": reason, "skipped_optional_tools": skipped}
 
 
+_STEP_META = ("id", "title", "tool", "status", "reason", "duration_ms")
+
+
+def _run_permissions(r: SkillRun) -> set[str] | None:
+    """Permissions of the tools whose steps ran; None when a tool is unknown."""
+    needed: set[str] = set()
+    for step in r.steps or []:
+        if step.get("status") == "skipped":
+            continue
+        tool = TOOLS.get(str(step.get("tool")))
+        if tool is None:
+            return None
+        needed.add(tool.permission)
+    return needed
+
+
+def _may_see_data(r: SkillRun, auth: AuthContext) -> bool:
+    """Inputs and outputs go to the run's owner, or to a reader holding the permission
+    of every tool that produced data. Orchestrator runs have no owner."""
+    if r.user_id is not None and r.user_id == auth.user.id:
+        return True
+    needed = _run_permissions(r)
+    return needed is not None and needed <= auth.permissions
+
+
+def _run_view(r: SkillRun, auth: AuthContext, full: bool = False) -> dict[str, Any]:
+    if _may_see_data(r, auth):
+        return _run_out(r, full=full) | {"redacted": False}
+    # Error text can echo inputs or tool output, so it is withheld as well.
+    d = _run_out(r) | {
+        "inputs": None,
+        "error": "Details hidden: you lack a permission this run used." if r.error else None,
+        "redacted": True,
+    }
+    if full:
+        d |= {
+            "steps": [{k: s[k] for k in _STEP_META if k in s} for s in r.steps or []],
+            "output": None,
+        }
+    return d
+
+
 def _run_out(r: SkillRun, full: bool = False) -> dict[str, Any]:
     d: dict[str, Any] = {
         "id": r.id,
@@ -162,7 +204,7 @@ class RunIn(BaseModel):
 @router.get("/runs", response_model=Page[dict[str, Any]])
 async def list_runs(
     db: DB,
-    _: AuthContext = Depends(require_permission("skills.read")),
+    auth: AuthContext = Depends(require_permission("skills.read")),
     pg: PageParams = Depends(page_params),
     skill_id: uuid.UUID | None = None,
     alert_id: uuid.UUID | None = None,
@@ -182,18 +224,18 @@ async def list_runs(
         )
     ).all()
     return Page(
-        items=[_run_out(r) for r in rows], total=total, page=pg.page, page_size=pg.page_size
+        items=[_run_view(r, auth) for r in rows], total=total, page=pg.page, page_size=pg.page_size
     )
 
 
 @router.get("/runs/{run_id}")
 async def get_run(
-    run_id: uuid.UUID, db: DB, _: AuthContext = Depends(require_permission("skills.read"))
+    run_id: uuid.UUID, db: DB, auth: AuthContext = Depends(require_permission("skills.read"))
 ) -> dict[str, Any]:
     r = await db.get(SkillRun, run_id)
     if r is None:
         raise NotFound("Run not found")
-    return _run_out(r, full=True)
+    return _run_view(r, auth, full=True)
 
 
 # ---------------------------------------------------------------- catalogue (marketplace)
@@ -335,6 +377,7 @@ async def install_package(
         source="signed",
         signature=body.package["signature"],
         signer_key_id=info["key_id"],
+        publisher_name=info["publisher"],
     )
     await db.commit()
     return _out(s, auth.permissions)
@@ -579,6 +622,7 @@ async def registry_install(
         source="signed",
         signature=pkg["signature"],
         signer_key_id=got["info"]["key_id"],
+        publisher_name=got["info"]["publisher"],
     )
     cfg = await registry.get_config(db)
     audit.record(

@@ -197,16 +197,35 @@ def _host_port(url: str) -> tuple[str, int]:
     return parts.hostname, parts.port or 443
 
 
-async def probe_certificate(url: str, connect_timeout: float = 8.0) -> CertificateInfo:
+class ProbeFailed(OSError):
+    """The certificate could not be retrieved. The message is generic on purpose: socket error
+    text (refused / timed out / reset) would turn the probe into an internal port scanner."""
+
+
+async def probe_certificate(
+    url: str, connect_timeout: float = 8.0, *, vet: Any = None
+) -> CertificateInfo:
     """Fetch the server certificate WITHOUT trusting it and WITHOUT sending
-    credentials, so an administrator can review and pin it."""
+    credentials, so an administrator can review and pin it.
+
+    The destination goes through netguard (by default the connector policy: never a
+    metadata / link-local address; ``vet`` can be stricter) and the socket connects to the
+    vetted address.
+    """
+    from vexora.core.security import netguard
+
     host, port = _host_port(url)
+    try:
+        addrs = await (vet or netguard.vet_not_metadata)(host, port)
+    except netguard.UnsafeDestination as exc:
+        raise ProbeFailed("the destination is not allowed") from exc
+    ip = str(addrs[0])
 
     def _probe() -> bytes:
         ctx = ssl.create_default_context()
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE  # inspection only; nothing is sent
-        with socket.create_connection((host, port), timeout=connect_timeout) as raw:
+        with socket.create_connection((ip, port), timeout=connect_timeout) as raw:
             sni = None if _is_ip(host) else host
             with ctx.wrap_socket(raw, server_hostname=sni) as tls:
                 der = tls.getpeercert(binary_form=True)
@@ -214,7 +233,19 @@ async def probe_certificate(url: str, connect_timeout: float = 8.0) -> Certifica
                     raise ssl.SSLError("server presented no certificate")
                 return der
 
-    return describe(await asyncio.to_thread(_probe))
+    try:
+        der = await asyncio.to_thread(_probe)
+    except OSError as exc:  # includes ssl.SSLError and socket timeouts
+        raise ProbeFailed("connection failed, timed out or no TLS certificate") from exc
+    return describe(der)
+
+
+async def probe_untrusted_certificate(url: str) -> CertificateInfo:
+    """The stand-alone probe endpoint (POST /integrations/tls-probe): additionally refuses
+    loopback and unspecified addresses, so it cannot inspect the API host's own ports."""
+    from vexora.core.security import netguard
+
+    return await probe_certificate(url, vet=netguard.vet_probe)
 
 
 def _is_ip(host: str) -> bool:

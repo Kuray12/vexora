@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
@@ -12,6 +13,7 @@ from vexora.api.context import Actor
 from vexora.api.errors import ValidationFailed
 from vexora.core.audit import service as audit
 from vexora.core.settings.models import SystemSetting
+from vexora.db.base import utcnow
 
 
 class OrganizationSettings(BaseModel):
@@ -30,6 +32,19 @@ class SecuritySettings(BaseModel):
     mfa_required: bool = False
     # e-mail password reset for local accounts; needs an e-mail channel and the public URL
     self_service_password_reset: bool = False
+    # The e-mail notification channel that sends account mail (password reset links). Pinned
+    # here (settings.manage) so that integrations.* holders cannot choose the reset transport.
+    account_mail_channel_id: str | None = None
+
+    @field_validator("account_mail_channel_id")
+    @classmethod
+    def _channel_id(cls, v: str | None) -> str | None:
+        if v is None or not v.strip():
+            return None
+        try:
+            return str(uuid.UUID(v.strip()))
+        except ValueError as exc:
+            raise ValueError("must be a notification channel id") from exc
 
 
 RETENTION_MINIMUM = {
@@ -37,6 +52,7 @@ RETENTION_MINIMUM = {
     "closed_alert_days": 30,
     "copilot_days": 7,
     "hunt_run_days": 7,
+    "archive_days": 30,
 }
 
 
@@ -49,8 +65,15 @@ class RetentionSettings(BaseModel):
     closed_alert_days: int = 0  # resolved / false-positive alerts not linked to a case
     copilot_days: int = 0
     hunt_run_days: int = 0
+    # Send data past its period to the active storage provider (encrypted) before deleting it.
+    archive_to_storage: bool = False
+    # Retention archives older than this are deleted from the storage provider (blob and
+    # record, audited); 0 = keep archives forever.
+    archive_days: int = 0
 
-    @field_validator("audit_days", "closed_alert_days", "copilot_days", "hunt_run_days")
+    @field_validator(
+        "audit_days", "closed_alert_days", "copilot_days", "hunt_run_days", "archive_days"
+    )
     @classmethod
     def _period(cls, v: int, info: Any) -> int:
         minimum = RETENTION_MINIMUM[info.field_name]
@@ -70,11 +93,72 @@ class UpdateSettings(BaseModel):
     window_hours: int = Field(default=4, ge=1, le=12)
 
 
+class IncidentTargets(BaseModel):
+    """Minutes from the incident's creation to each lifecycle stage."""
+
+    model_config = ConfigDict(extra="forbid")
+    acknowledge_minutes: int = Field(ge=1, le=43200)
+    contain_minutes: int = Field(ge=1, le=129600)
+    close_minutes: int = Field(ge=1, le=525600)
+
+    @field_validator("close_minutes")
+    @classmethod
+    def _order(cls, v: int, info: Any) -> int:
+        ack, contain = info.data.get("acknowledge_minutes"), info.data.get("contain_minutes")
+        if ack is not None and contain is not None and not ack <= contain <= v:
+            raise ValueError("targets must not decrease: acknowledge <= contain <= close")
+        return v
+
+
+def _incident_defaults() -> dict[str, IncidentTargets]:
+    # Common SOC service levels; every value can be changed in Settings → SLA.
+    d = {
+        "P1": (15, 240, 1440),
+        "P2": (60, 480, 4320),
+        "P3": (240, 1440, 10080),
+        "P4": (1440, 4320, 43200),
+    }
+    return {
+        k: IncidentTargets(acknowledge_minutes=a, contain_minutes=c, close_minutes=x)
+        for k, (a, c, x) in d.items()
+    }
+
+
+class CaseTargets(BaseModel):
+    """Minutes from a case's creation to the verdict, per case severity."""
+
+    model_config = ConfigDict(extra="forbid")
+    critical: int = Field(default=240, ge=1, le=525600)
+    high: int = Field(default=480, ge=1, le=525600)
+    medium: int = Field(default=1440, ge=1, le=525600)
+    low: int = Field(default=4320, ge=1, le=525600)
+    informational: int = Field(default=10080, ge=1, le=525600)
+
+
+class SlaSettings(BaseModel):
+    """Service-level targets. Off by default; ``enabled_since`` is set when switched on."""
+
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool = False
+    enabled_since: str | None = None  # ISO time; only items created after it are tracked
+    at_risk_percent: int = Field(default=25, ge=5, le=75)
+    incident: dict[str, IncidentTargets] = Field(default_factory=_incident_defaults)
+    case: CaseTargets = Field(default_factory=CaseTargets)
+
+    @field_validator("incident")
+    @classmethod
+    def _priorities(cls, v: dict[str, IncidentTargets]) -> dict[str, IncidentTargets]:
+        if set(v) != {"P1", "P2", "P3", "P4"}:
+            raise ValueError("targets are required for P1, P2, P3 and P4")
+        return v
+
+
 class PlatformSettings(BaseModel):
     organization: OrganizationSettings = Field(default_factory=OrganizationSettings)
     security: SecuritySettings = Field(default_factory=SecuritySettings)
     retention: RetentionSettings = Field(default_factory=RetentionSettings)
     updates: UpdateSettings = Field(default_factory=UpdateSettings)
+    sla: SlaSettings = Field(default_factory=SlaSettings)
 
 
 class OrganizationPatch(BaseModel):
@@ -92,6 +176,7 @@ class SecurityPatch(BaseModel):
     password_min_length: int | None = Field(default=None, ge=12, le=128)
     mfa_required: bool | None = None
     self_service_password_reset: bool | None = None
+    account_mail_channel_id: str | None = Field(default=None, max_length=64)  # "" unpins
 
 
 class RetentionPatch(BaseModel):
@@ -100,6 +185,8 @@ class RetentionPatch(BaseModel):
     closed_alert_days: int | None = None
     copilot_days: int | None = None
     hunt_run_days: int | None = None
+    archive_to_storage: bool | None = None
+    archive_days: int | None = None
 
 
 class UpdatesPatch(BaseModel):
@@ -110,12 +197,21 @@ class UpdatesPatch(BaseModel):
     window_hours: int | None = Field(default=None, ge=1, le=12)
 
 
+class SlaPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool | None = None
+    at_risk_percent: int | None = Field(default=None, ge=5, le=75)
+    incident: dict[str, IncidentTargets] | None = None
+    case: CaseTargets | None = None
+
+
 class SettingsPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
     organization: OrganizationPatch | None = None
     security: SecurityPatch | None = None
     retention: RetentionPatch | None = None
     updates: UpdatesPatch | None = None
+    sla: SlaPatch | None = None
 
 
 _SECTIONS: dict[str, type[BaseModel]] = {
@@ -123,7 +219,20 @@ _SECTIONS: dict[str, type[BaseModel]] = {
     "security": SecuritySettings,
     "retention": RetentionSettings,
     "updates": UpdateSettings,
+    "sla": SlaSettings,
 }
+
+
+async def _check_account_mail_channel(db: AsyncSession, cid: str | None) -> None:
+    if cid is None:
+        return
+    from vexora.integrations.notify.models import NotificationChannel
+
+    ch = await db.get(NotificationChannel, uuid.UUID(cid))
+    if ch is None or ch.kind != "email":
+        raise ValidationFailed(
+            "security.account_mail_channel_id: choose an existing e-mail notification channel"
+        )
 
 
 async def load(db: AsyncSession) -> PlatformSettings:
@@ -145,11 +254,15 @@ async def update(db: AsyncSession, actor: Actor, patch: SettingsPatch) -> Platfo
         ("security", patch.security),
         ("retention", patch.retention),
         ("updates", patch.updates),
+        ("sla", patch.sla),
     ):
         if section_patch is None:
             continue
         before = getattr(current, section).model_dump()
         updates = section_patch.model_dump(exclude_none=True)
+        if section == "sla" and updates.get("enabled") and not before["enabled"]:
+            # Tracking starts now: older incidents and cases are not measured retroactively.
+            updates["enabled_since"] = utcnow().isoformat()
         if section == "organization" and "name" in updates:
             updates["name"] = updates["name"].strip()
         try:
@@ -161,6 +274,8 @@ async def update(db: AsyncSession, actor: Actor, patch: SettingsPatch) -> Platfo
         diff = {k: {"before": before[k], "after": after[k]} for k in after if before[k] != after[k]}
         if not diff:
             continue
+        if section == "security" and "account_mail_channel_id" in diff:
+            await _check_account_mail_channel(db, after["account_mail_channel_id"])
         changes[section] = diff
         row = await db.get(SystemSetting, section)
         if row is None:

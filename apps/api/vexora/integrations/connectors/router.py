@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, Depends, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -284,9 +284,18 @@ async def update_connector(
 
 @router.delete("/connectors/{cid}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_connector(
-    cid: uuid.UUID, db: DB, auth: AuthContext = Depends(require_permission("integrations.delete"))
+    cid: uuid.UUID,
+    db: DB,
+    auth: AuthContext = Depends(require_permission("integrations.delete")),
+    confirm_name: Annotated[str | None, Query(max_length=120)] = None,
 ) -> None:
     c = await _get(db, cid)
+    # Deleting is deliberate, like editing: the caller retypes the connector's current name.
+    if (confirm_name or "").strip() != c.name:
+        raise ValidationFailed(
+            "Type the connector's name exactly to confirm the deletion.",
+            code="confirm_name_required",
+        )
     if c.kind == "storage":
         from vexora.integrations.storage.models import StoredObject
 
@@ -388,7 +397,7 @@ async def tls_probe(
     """Show a server's certificate (no credentials sent) so an admin can review and pin it."""
     await _limit(request, auth, "tls-probe")
     try:
-        info = await tls.probe_certificate(body.url)
+        info = await tls.probe_untrusted_certificate(body.url)
     except ValueError as exc:
         raise ValidationFailed(str(exc), code="invalid_url") from exc
     except OSError as exc:

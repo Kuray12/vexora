@@ -5,7 +5,9 @@ whose module is not implemented renders an explicit ``Unavailable`` notice.
 When a module ships, set ``implemented=True`` and register its builder in
 ``BUILDERS``; the report fills in with no template change.
 
-A section the user lacks permission for is omitted with a notice, so the
+A section the author lacks permission for is omitted with a notice. The
+sections that were included are stored with the report, and a reader must
+hold a permission of every included section to list or download it, so the
 report never exceeds the reader's access rights.
 """
 
@@ -1239,6 +1241,33 @@ def section_status(
             state, note = "included", s.intro
         out.append({"key": s.key, "title": s.title, "state": state, "note": note})
     return out
+
+
+def included_sections(coverage: list[CoverageItem]) -> list[dict[str, Any]]:
+    """Sections whose data went into a generated report, with the permissions they need.
+
+    Persisted with the report so that reading it later can be held to the same
+    per-section rule as generating it.
+    """
+    included = {c.label for c in coverage if c.included}
+    return [{"key": s.key, "any_of": sorted(s.any_of)} for s in SECTIONS if s.title in included]
+
+
+def reader_may_read(parameters: dict[str, Any], permissions: frozenset[str]) -> bool:
+    """True when the reader holds one permission of every section the report contains.
+
+    Reports stored before the included sections were recorded are treated as
+    containing every section (fail closed).
+    """
+    recorded = parameters.get("sections_included") if parameters else None
+    if isinstance(recorded, list):
+        try:
+            needed = [frozenset(str(p) for p in s["any_of"]) for s in recorded]
+        except (TypeError, KeyError):
+            needed = [s.any_of for s in SECTIONS]
+    else:
+        needed = [s.any_of for s in SECTIONS]
+    return all(n & permissions for n in needed)
 
 
 async def build(

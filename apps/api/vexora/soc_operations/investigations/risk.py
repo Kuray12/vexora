@@ -2,8 +2,9 @@
 
 Not machine learning and not a verdict. It starts from the strongest linked alert (its ingest
 pre-score, or its severity), adds spread (several alerts, several assets, ATT&CK techniques),
-the latest AI assessment, and finally the analyst's verdict, which overrides everything: a
-confirmed true positive is at least 85, a false positive or benign conclusion at most 10.
+the criticality of the assets involved (asset inventory), the latest AI assessment, and
+finally the analyst's verdict, which overrides everything: a confirmed true positive is at
+least 85, a false positive or benign conclusion at most 10.
 Every step is returned as a factor so the analyst sees why the number is what it is.
 """
 
@@ -32,8 +33,16 @@ def band(score: int) -> str:
     )
 
 
+CRITICALITY_POINTS = {"critical": 10, "high": 5}
+
+
 def score(
-    *, severity: str, verdict: str | None, alerts: list[Any], analysis: dict[str, Any] | None
+    *,
+    severity: str,
+    verdict: str | None,
+    alerts: list[Any],
+    analysis: dict[str, Any] | None,
+    asset_criticality: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     factors: list[dict[str, Any]] = []
     if alerts:
@@ -63,6 +72,16 @@ def score(
     if len(assets) >= 2:
         pts = 5 if len(assets) < 5 else 10
         factors.append({"label": f"Spread across {len(assets)} assets", "points": pts})
+        total += pts
+    # Business context from the asset inventory: the most critical asset involved.
+    # (A strongest alert pre-score may already carry part of this; the case-level bump is
+    # smaller so the two together stay proportionate.)
+    crit = asset_criticality or {}
+    top = next((c for c in ("critical", "high") if c in crit.values()), None)
+    if top:
+        name = next(h for h, c in crit.items() if c == top)
+        pts = CRITICALITY_POINTS[top]
+        factors.append({"label": f"Involves a {top} asset ({name})", "points": pts})
         total += pts
     techniques = {t for a in alerts for t in (a.mitre_techniques or [])}
     if len(techniques) >= 3:

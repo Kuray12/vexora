@@ -56,9 +56,14 @@ def test_registration_parsers() -> None:
 async def test_web_probe_reports_status_and_never_probes_private_addresses(monkeypatch) -> None:  # type: ignore[no-untyped-def]
     calls: list[str] = []
 
+    async def addresses(host: str, port: int) -> list[str]:
+        return ["93.184.216.34"]  # no real DNS in tests
+
+    monkeypatch.setattr(probe, "_addresses", addresses)
+
     def handler(req: httpx.Request) -> httpx.Response:
-        calls.append(str(req.url))
-        if req.url.host == "clarus-lt.co.id":
+        calls.append(f"{req.url.scheme}://{req.headers['host']}{req.url.path}")
+        if req.headers["host"] == "clarus-lt.co.id":
             return httpx.Response(200, html="<html><title>Clarus IT - Login</title>Sign in</html>")
         return httpx.Response(404)
 
@@ -71,13 +76,8 @@ async def test_web_probe_reports_status_and_never_probes_private_addresses(monke
     private = await probe.web_info("x.co.id", ["10.0.0.5"], ["clarus-it.co.id"], transport=t)
     assert private["state"] == "private" and calls == ["https://clarus-lt.co.id/"]
 
-    async def public(host: str, r: Any) -> bool:
-        return True
-
-    monkeypatch.setattr(probe, "_host_is_public", public)
-
     def redirect(req: httpx.Request) -> httpx.Response:
-        if req.url.host == "clarusit.co.id":
+        if req.headers["host"] == "clarusit.co.id":
             return httpx.Response(301, headers={"location": "https://www.clarus-it.co.id/"})
         return httpx.Response(200, html="<title>Clarus</title>")
 

@@ -130,6 +130,11 @@ async def generate(
             "start": start.isoformat(),
             "end": end.isoformat(),
             **({"categories": categories} if categories else {}),
+            **(
+                {"sections_included": soc_sections.included_sections(cov)}
+                if report_type == "soc_operations"
+                else {}
+            ),
         },
         file_size=len(pdf),
         page_count=pages,

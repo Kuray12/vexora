@@ -10,6 +10,20 @@ Checks:
   kubectl exec -n {{ .Release.Namespace }} deploy/{{ include "vexora.fullname" . }}-api -- vexora audit-verify
 {{- if not .Values.config.trustedProxies }}
 
-WARNING: config.trustedProxies is empty: client IPs in the audit log will be the ingress
-controller's address. Set it to the ingress controller pod CIDR.
+WARNING: config.trustedProxies is empty. If any proxy or load balancer sits in front of the
+API, every client shares its address: the audit log records the proxy's IP and the per-IP
+login, password-reset, SSO and firewall-feed rate limits become one bucket for everybody
+(one client can lock everyone out). Set it to the proxy / ingress controller pod IPs.
+{{- else }}
+
+config.trustedProxies: {{ join ", " .Values.config.trustedProxies }}
+  Every address in these ranges may set X-Forwarded-For (the client IP used for the audit
+  log and per-IP rate limits). They must contain the ingress controller pods ONLY, never
+  the whole cluster pod CIDR.
+{{- end }}
+{{- if not .Values.networkPolicy.enabled }}
+
+WARNING: networkPolicy.enabled is false: any pod in the cluster can connect to the API
+directly. Enable it (networkPolicy.ingressNamespace / ingressPodLabels = your ingress
+controller) on a CNI that enforces NetworkPolicy.
 {{- end }}

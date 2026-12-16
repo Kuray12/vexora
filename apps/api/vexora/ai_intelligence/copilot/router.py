@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import re
 import uuid
 from typing import Annotated, Any
 
@@ -268,6 +270,23 @@ async def agent_tools(db: DB, auth: AuthContext = Depends(AI)) -> list[dict[str,
     return await _catalog(db)
 
 
+# A custom persona is operator guidance placed in the agent's instructions (the platform's
+# safety rules stay in the system prompt). It must not open or close the evidence fence or
+# carry control characters that could hide text from the reviewer of the audit entry.
+_PERSONA_FORBIDDEN = re.compile(r"</?\s*evidence\b|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", re.I)
+
+
+def _check_persona(persona: str) -> None:
+    from vexora.api.errors import ValidationFailed
+
+    if _PERSONA_FORBIDDEN.search(persona):
+        raise ValidationFailed("The persona may not contain <evidence> tags or control characters.")
+
+
+def _sha(text: str | None) -> str | None:
+    return hashlib.sha256(text.encode()).hexdigest() if text else None
+
+
 @router.put("/agents/{key}")
 async def update_agent(
     key: str,
@@ -291,11 +310,14 @@ async def update_agent(
             raise ValidationFailed("Unknown tools", details={"problems": unknown[:20]})
         if not body.tools:
             raise ValidationFailed("An agent needs at least one tool.")
+    persona = (body.persona or "").strip() or None
+    if persona is not None:
+        _check_persona(persona)
     p = await db.get(CopilotAgentProfile, key)
     if p is None:
         p = CopilotAgentProfile(key=key)
         db.add(p)
-    persona = (body.persona or "").strip() or None
+    previous = p.persona
     p.enabled, p.persona, p.tools, p.rounds = body.enabled, persona, body.tools, body.rounds
     p.updated_by_id, p.updated_at = auth.actor.user_id, utcnow()
     audit.record(
@@ -308,6 +330,12 @@ async def update_agent(
         details={
             "enabled": body.enabled,
             "persona_customized": persona is not None,
+            # The persona is injected into every user's agent prompt, so the audit trail
+            # keeps the text itself (bounded by ProfileIn) and what it replaced.
+            "persona_changed": persona != previous,
+            "persona": persona,
+            "persona_sha256": _sha(persona),
+            "previous_persona_sha256": _sha(previous),
             "tools": None if body.tools is None else len(body.tools),
             "rounds": body.rounds,
         },

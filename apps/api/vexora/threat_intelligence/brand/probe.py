@@ -4,6 +4,12 @@ Safety: the domains are attacker-controlled. Nothing is fetched from an address 
 globally routable (no probing of internal networks through a lookalike that resolves to
 10.x or 127.x), redirects are followed by hand with the same check, TLS is always verified
 (a bad certificate is reported, never bypassed) and every response body is capped.
+
+Each hop is resolved once (A and AAAA, through getaddrinfo), refused unless every address is
+global, and the connection then goes to that vetted address: the URL carries the IP while the
+Host header and the TLS server name (SNI and certificate verification) stay bound to the
+hostname. A DNS answer that changes between the check and the connect (rebinding) or an
+internal AAAA record therefore cannot steer the request.
 """
 
 from __future__ import annotations
@@ -13,6 +19,7 @@ import html
 import ipaddress
 import json
 import re
+import socket
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urljoin, urlsplit
@@ -21,6 +28,8 @@ import dns.asyncresolver
 import dns.exception
 import dns.resolver
 import httpx
+
+from vexora.core.security import netguard
 
 UA = "Mozilla/5.0 (compatible; VEXORA-BrandMonitor/1.0)"
 BODY_CAP = 128 * 1024
@@ -96,23 +105,67 @@ def _title(body: str) -> str | None:
     return t[:300] or None
 
 
-async def _host_is_public(host: str, r: dns.asyncresolver.Resolver) -> bool:
+async def _addresses(host: str, port: int) -> list[str]:
+    """Every address the system resolver gives for host (A and AAAA)."""
+    infos = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    return [str(i[4][0]).split("%")[0] for i in infos]
+
+
+async def vet_host(host: str, port: int) -> str | None:
+    """The address to connect to, or None when any address of host is not global.
+
+    Raises ProbeError when the name does not resolve.
+    """
     try:
         ip = ipaddress.ip_address(host)
-        return ip.is_global
     except ValueError:
         pass
-    a = await _query(r, host, "A")
-    return bool(a) and all(public(x) for x in a or [])
+    else:
+        return str(ip) if ip.is_global else None
+    try:
+        addrs = await _addresses(host, port)
+    except OSError as exc:
+        raise ProbeError(f"cannot resolve {host}") from exc
+    if not addrs or not all(public(a) for a in addrs):
+        return None
+    return addrs[0]
+
+
+def _pinned(url: str, ip: str) -> tuple[httpx.URL, dict[str, str], dict[str, Any]]:
+    """URL aimed at the vetted IP, with Host header and TLS server name kept on the hostname."""
+    parts = urlsplit(url)
+    target = httpx.URL(url).copy_with(host=ip)
+    host_header = parts.netloc.rpartition("@")[2]
+    ext: dict[str, Any] = {"sni_hostname": parts.hostname} if parts.scheme == "https" else {}
+    return target, {"Host": host_header}, ext
 
 
 async def _fetch(
-    client: httpx.AsyncClient, url: str, r: dns.asyncresolver.Resolver
+    client: httpx.AsyncClient, url: str, r: dns.asyncresolver.Resolver | None = None
 ) -> dict[str, Any]:
-    """GET with hand-followed redirects; every hop must resolve to public addresses."""
+    """GET with hand-followed redirects; every hop must resolve to public addresses only,
+    and the connection goes to the address that was checked."""
     first_status = None
-    for _ in range(MAX_HOPS + 1):
-        async with client.stream("GET", url) as resp:
+    for hop in range(MAX_HOPS + 1):
+        parts = urlsplit(url)
+        port = parts.port or (443 if parts.scheme == "https" else 80)
+        try:
+            ip = await vet_host(parts.hostname or "", port)
+        except ProbeError:
+            if hop == 0:
+                raise
+            ip = None
+        if ip is None:
+            if hop == 0:
+                return {"status": None, "final_url": url, "body": "", "blocked": True}
+            return {
+                "status": first_status,
+                "final_url": url,
+                "body": "",
+                "stopped": "redirect to a non-public address not followed",
+            }
+        target, headers, ext = _pinned(url, ip)
+        async with client.stream("GET", target, headers=headers, extensions=ext) as resp:
             if first_status is None:
                 first_status = resp.status_code
             buf = bytearray()
@@ -126,14 +179,7 @@ async def _fetch(
                 parts = urlsplit(nxt)
                 if parts.scheme not in ("http", "https") or not parts.hostname:
                     return {"status": resp.status_code, "final_url": nxt, "body": ""}
-                if not await _host_is_public(parts.hostname, r):
-                    return {
-                        "status": resp.status_code,
-                        "final_url": nxt,
-                        "body": "",
-                        "stopped": "redirect to a non-public address not followed",
-                    }
-                url = nxt
+                url = nxt  # checked (and pinned) at the top of the next hop
                 continue
             body = buf.decode(resp.encoding or "utf-8", errors="replace")
             return {"status": resp.status_code, "final_url": url, "body": body}
@@ -166,16 +212,24 @@ async def web_info(
         return out
     r = r or _resolver()
     tls_error = None
+    if transport is None:
+        # No connection reuse: a pooled connection is keyed by IP, so it must not carry a
+        # request for another hostname over a TLS session verified for the first one.
+        transport = httpx.AsyncHTTPTransport(limits=httpx.Limits(max_keepalive_connections=0))
     async with httpx.AsyncClient(
         timeout=httpx.Timeout(8.0, connect=6.0),
         follow_redirects=False,
         headers={"User-Agent": UA, "Accept": "text/html,*/*;q=0.5"},
         transport=transport,
+        trust_env=False,
     ) as client:
         for scheme in ("https", "http"):
             url = f"{scheme}://{domain}/"
             try:
                 res = await _fetch(client, url, r)
+            except ProbeError as exc:
+                out["error"] = str(exc)
+                continue
             except httpx.ConnectError as exc:
                 msg = str(exc).lower()
                 if scheme == "https" and ("certificate" in msg or "ssl" in msg or "tls" in msg):
@@ -188,6 +242,10 @@ async def web_info(
             except httpx.HTTPError as exc:
                 out["error"] = type(exc).__name__
                 continue
+            if res.get("blocked"):
+                out["state"] = "private"
+                out["error"] = "resolves to a non-public address; not probed"
+                return out
             body = res["body"]
             out.update(
                 http_status=res["status"],
@@ -305,6 +363,17 @@ async def rdap(
     None when the TLD has no RDAP service or the registry does not know the name; raises
     ProbeError on other failures.
     """
+
+    # Every hop (redirects included) is resolved once, refused unless public, and the
+    # connection goes to that vetted address (no second lookup an attacker could rebind).
+    pinned = transport or netguard.PinnedTransport(vet=netguard.vet_public)
+    try:
+        return await _rdap_lookup(domain, pinned)
+    except netguard.UnsafeDestination as exc:
+        raise ProbeError("RDAP server resolves to a non-public address") from exc
+
+
+async def _rdap_lookup(domain: str, transport: httpx.AsyncBaseTransport) -> dict[str, Any] | None:
     async with httpx.AsyncClient(
         timeout=12.0,
         follow_redirects=True,
@@ -332,7 +401,10 @@ async def rdap(
 
 
 async def _whois_query(server: str, query: str) -> str:
-    reader, writer = await asyncio.wait_for(asyncio.open_connection(server, 43), timeout=8)
+    ip = await vet_host(server, 43)  # the referral comes from a WHOIS answer
+    if ip is None:
+        raise ProbeError(f"WHOIS server {server} resolves to a non-public address")
+    reader, writer = await asyncio.wait_for(asyncio.open_connection(ip, 43), timeout=8)
     try:
         writer.write(query.encode("idna") + b"\r\n")
         await writer.drain()

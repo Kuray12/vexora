@@ -8,6 +8,7 @@ import { toast } from "sonner"
 import { CodeInput, Field, FormError } from "@/components/auth/form-bits"
 import { RecoveryCodesList } from "@/components/auth/recovery-codes"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import { api, errorLines } from "@/lib/api"
 
 interface SetupResponse {
@@ -15,20 +16,26 @@ interface SetupResponse {
   otpauth_uri: string
 }
 
-/** TOTP enrolment: generate secret → scan / type → confirm with a code. */
-export function MfaEnrollment({ onDone }: { onDone: () => void | Promise<void> }) {
+/**
+ * TOTP enrolment: confirm the current password → generate secret → scan / type → confirm with a
+ * code. Local accounts re-enter their password (a stolen session alone cannot enrol an attacker's
+ * authenticator); SSO accounts have none, so the API asks for a recent sign-in instead.
+ */
+export function MfaEnrollment({ onDone, requirePassword }: { onDone: () => void | Promise<void>; requirePassword: boolean }) {
   const [setup, setSetup] = useState<SetupResponse | null>(null)
+  const [password, setPassword] = useState("")
   const [qr, setQr] = useState<string | null>(null)
   const [code, setCode] = useState("")
   const [errors, setErrors] = useState<string[] | null>(null)
   const [busy, setBusy] = useState(false)
   const [codes, setCodes] = useState<string[] | null>(null)
 
-  async function start() {
+  async function start(e?: FormEvent) {
+    e?.preventDefault()
     setBusy(true)
     setErrors(null)
     try {
-      const s = await api<SetupResponse>("/auth/mfa/setup", { method: "POST" })
+      const s = await api<SetupResponse>("/auth/mfa/setup", { method: "POST", body: requirePassword ? { password } : {} })
       setSetup(s)
       setQr(await QRCode.toDataURL(s.otpauth_uri, { margin: 1, width: 176, errorCorrectionLevel: "M" }))
     } catch (err) {
@@ -43,7 +50,11 @@ export function MfaEnrollment({ onDone }: { onDone: () => void | Promise<void> }
     setBusy(true)
     setErrors(null)
     try {
-      const r = await api<{ codes: string[] }>("/auth/mfa/enable", { method: "POST", body: { code: code.replace(/\s/g, "") } })
+      const r = await api<{ codes: string[] }>("/auth/mfa/enable", {
+        method: "POST",
+        body: { code: code.replace(/\s/g, ""), ...(requirePassword ? { password } : {}) },
+      })
+      setPassword("")
       toast.success("Multi-factor authentication enabled")
       setCodes(r.codes)
     } catch (err) {
@@ -57,16 +68,26 @@ export function MfaEnrollment({ onDone }: { onDone: () => void | Promise<void> }
 
   if (!setup) {
     return (
-      <div className="flex flex-col gap-3">
+      <form onSubmit={start} className="flex flex-col gap-3">
         <p className="text-sm text-muted-foreground">
           Use an authenticator app (for example Microsoft Authenticator, Google Authenticator or a
           hardware-backed TOTP app) to generate 6-digit codes.
         </p>
+        {requirePassword ? (
+          <Field id="mfa-enroll-pw" label="Current password">
+            <Input id="mfa-enroll-pw" type="password" autoComplete="current-password" required className="max-w-sm"
+              value={password} onChange={(e) => setPassword(e.target.value)} />
+          </Field>
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            You sign in with single sign-on: if you signed in more than 15 minutes ago, sign out and in again first.
+          </p>
+        )}
         <FormError lines={errors} />
-        <Button onClick={start} disabled={busy} className="h-9 self-start">
+        <Button type="submit" disabled={busy} className="h-9 self-start">
           {busy && <Loader2 className="size-4 animate-spin" />} Set up authenticator
         </Button>
-      </div>
+      </form>
     )
   }
 
