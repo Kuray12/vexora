@@ -27,6 +27,17 @@ const DATASET: Record<string, string> = {
   copilot_conversations: "Copilot conversations",
   hunt_runs: "Hunt results",
   audit_logs: "Audit log",
+  cases: "Cases",
+  incidents: "Incidents",
+  response_actions: "Response actions",
+  orchestration_runs: "Orchestration runs",
+  ai_invocations: "AI calls",
+  connector_sync_jobs: "Connector syncs",
+  playbook_runs: "Playbook runs",
+  skill_runs: "Skill runs",
+  notification_deliveries: "Notification deliveries",
+  schedule_executions: "Schedule executions",
+  detection_hits: "Detection matches",
 }
 
 type Item = ArchiveList["items"][number]
@@ -109,7 +120,7 @@ export function RetentionArchive({ enabled, editable, saving, canDownload, onCha
 function ArchiveDays({ editable }: { editable: boolean }) {
   const qc = useQueryClient()
   const settings = useQuery({ queryKey: ["settings"], queryFn: () => api<PlatformSettings>("/settings") })
-  const current = (settings.data?.retention as { archive_days?: number } | undefined)?.archive_days ?? 0
+  const current = settings.data?.retention.archive_days ?? 0
   const [value, setValue] = useState<string | null>(null)
   const save = useMutation({
     mutationFn: (days: number) => api<PlatformSettings>("/settings", { method: "PATCH", body: { retention: { archive_days: days } } }),
@@ -123,7 +134,7 @@ function ArchiveDays({ editable }: { editable: boolean }) {
   const shown = value ?? String(current)
   const dirty = value !== null && Number(value || 0) !== current
   return (
-    <form className="flex flex-wrap items-end gap-2 px-4" data-testid="archive-days" onSubmit={(e) => { e.preventDefault(); save.mutate(Number(value || 0)) }}>
+    <form className="flex flex-wrap items-end gap-2 px-4" data-testid="archive-days" onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); save.mutate(Number(value || 0)) }}>
       <div className="min-w-0 flex-1">
         <label htmlFor="ret-archive_days" className="text-[13px] font-medium">Delete archives after (days)</label>
         <p className="mt-0.5 text-xs text-muted-foreground">Archives older than this are deleted from the storage provider on the daily run (audited). 0 keeps them forever; otherwise 30–3650.</p>

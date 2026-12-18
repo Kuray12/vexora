@@ -6,7 +6,7 @@ import uuid
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from vexora.api.context import Actor
@@ -53,6 +53,10 @@ RETENTION_MINIMUM = {
     "copilot_days": 7,
     "hunt_run_days": 7,
     "archive_days": 30,
+    "case_days": 90,
+    "incident_days": 180,
+    "response_action_days": 180,
+    "operational_days": 30,
 }
 
 
@@ -65,6 +69,15 @@ RETENTION_RECOMMENDED = {
     "closed_alert_days": 180,
     "copilot_days": 90,
     "hunt_run_days": 90,
+    # Concluded / closed cases not linked to an incident.
+    "case_days": 365,
+    # Closed incidents without evidence; only with the archive to the storage provider on.
+    "incident_days": 730,
+    # Finished response actions not tied to a kept incident or a pending automatic reversal.
+    "response_action_days": 730,
+    # Sync jobs, AI calls, orchestration / playbook / skill runs, notification deliveries,
+    # schedule executions and detection hits.
+    "operational_days": 90,
 }
 
 
@@ -78,6 +91,10 @@ class RetentionSettings(BaseModel):
     closed_alert_days: int = RETENTION_RECOMMENDED["closed_alert_days"]
     copilot_days: int = RETENTION_RECOMMENDED["copilot_days"]
     hunt_run_days: int = RETENTION_RECOMMENDED["hunt_run_days"]
+    case_days: int = RETENTION_RECOMMENDED["case_days"]
+    incident_days: int = RETENTION_RECOMMENDED["incident_days"]
+    response_action_days: int = RETENTION_RECOMMENDED["response_action_days"]
+    operational_days: int = RETENTION_RECOMMENDED["operational_days"]
     # Send data past its period to the active storage provider (encrypted) before deleting it.
     archive_to_storage: bool = False
     # Retention archives older than this are deleted from the storage provider (blob and
@@ -85,7 +102,15 @@ class RetentionSettings(BaseModel):
     archive_days: int = 0
 
     @field_validator(
-        "audit_days", "closed_alert_days", "copilot_days", "hunt_run_days", "archive_days"
+        "audit_days",
+        "closed_alert_days",
+        "copilot_days",
+        "hunt_run_days",
+        "archive_days",
+        "case_days",
+        "incident_days",
+        "response_action_days",
+        "operational_days",
     )
     @classmethod
     def _period(cls, v: int, info: Any) -> int:
@@ -198,6 +223,10 @@ class RetentionPatch(BaseModel):
     closed_alert_days: int | None = None
     copilot_days: int | None = None
     hunt_run_days: int | None = None
+    case_days: int | None = None
+    incident_days: int | None = None
+    response_action_days: int | None = None
+    operational_days: int | None = None
     archive_to_storage: bool | None = None
     archive_days: int | None = None
 
@@ -260,6 +289,9 @@ async def load(db: AsyncSession) -> PlatformSettings:
 
 
 async def update(db: AsyncSession, actor: Actor, patch: SettingsPatch) -> PlatformSettings:
+    # Serialise settings changes: each PATCH merges into the stored section, so two concurrent
+    # ones (e.g. two panels saving at once) must not read the same "before" and lose a change.
+    await db.execute(text("SELECT pg_advisory_xact_lock(hashtext('vexora.settings'))"))
     current = await load(db)
     changes: dict[str, dict[str, Any]] = {}
     for section, section_patch in (

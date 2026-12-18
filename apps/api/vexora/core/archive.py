@@ -78,6 +78,10 @@ DATASET_PERMISSIONS: dict[str, tuple[str, ...]] = {
     "hunt_runs": ("threat_hunting.execute",),
     "audit_logs": ("audit.read",),
     "copilot_conversations": (_HIGH_TRUST,),
+    "cases": ("investigation.read", "alerts.read"),
+    "incidents": ("incidents.read", "alerts.read"),
+    "response_actions": ("playbooks.read",),
+    # operational logs (AI calls carry prompts and outputs): privileged only, the default
 }
 
 

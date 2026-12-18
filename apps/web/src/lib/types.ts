@@ -113,7 +113,12 @@ export interface RetentionSettings {
   closed_alert_days: number
   copilot_days: number
   hunt_run_days: number
+  case_days: number
+  incident_days: number
+  response_action_days: number
+  operational_days: number
   archive_to_storage: boolean
+  archive_days: number
 }
 
 export interface ChainVerification {

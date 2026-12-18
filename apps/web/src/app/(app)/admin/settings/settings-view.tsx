@@ -145,7 +145,7 @@ function SettingsForm({ data }: { data: PlatformSettings }) {
   )
 }
 
-type RetentionDays = Exclude<keyof RetentionSettings, "archive_to_storage">
+type RetentionDays = Exclude<keyof RetentionSettings, "archive_to_storage" | "archive_days">
 
 // Recommended periods (the defaults of a new installation; mirrors RETENTION_RECOMMENDED in the API).
 const RETENTION_FIELDS: { key: RetentionDays; label: string; min: number; recommended: number; hint: string }[] = [
@@ -153,6 +153,10 @@ const RETENTION_FIELDS: { key: RetentionDays; label: string; min: number; recomm
   { key: "closed_alert_days", label: "Resolved / false-positive alerts", min: 30, recommended: 180, hint: "Enough for trend and recurrence review. Alerts linked to an investigation, incident or response action are always kept." },
   { key: "copilot_days", label: "AI Copilot conversations", min: 7, recommended: 90, hint: "Measured from the last message." },
   { key: "hunt_run_days", label: "Threat hunting results", min: 7, recommended: 90, hint: "Saved hunts are kept; only past run results are removed." },
+  { key: "case_days", label: "Concluded / closed cases", min: 90, recommended: 365, hint: "With their activity and AI analyses. A case linked to an incident is kept as long as the incident. Its alerts still open are closed with its verdict, then follow the alert period." },
+  { key: "incident_days", label: "Closed incidents", min: 180, recommended: 730, hint: "Only with the archive below switched on: never deleted without a copy. Incidents with evidence are always kept (evidence is immutable)." },
+  { key: "response_action_days", label: "Finished response actions", min: 180, recommended: 730, hint: "Kept while their incident exists or an automatic unblock is still due." },
+  { key: "operational_days", label: "Operational logs", min: 30, recommended: 90, hint: "Connector syncs, AI calls, orchestrator, playbook and skill runs, notification deliveries, schedule runs and detection matches." },
 ]
 
 interface MailChannel { id: string; kind: string; name: string; enabled: boolean }
@@ -218,20 +222,24 @@ function RetentionPanel({ data, editable, onSave, saving }: { data: PlatformSett
   const recommended = RETENTION_FIELDS.every((f) => ret[f.key] === f.recommended)
   return (
     <Panel title="Data retention" className="xl:col-span-2" description="Days to keep; 0 keeps forever. New installations start with the recommended periods; change them to fit your policy or regulation. Applied once a day and recorded in the audit log; incident evidence is never purged.">
-      <form className="flex flex-col gap-4" data-testid="retention" onSubmit={(e) => {
-        e.preventDefault()
-        const patch: Partial<Record<RetentionDays, number>> = {}
-        for (const f of RETENTION_FIELDS) if (ret[f.key] !== data.retention[f.key]) patch[f.key] = ret[f.key]
-        onSave(patch)
-      }}>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {RETENTION_FIELDS.map((f) => (
-            <Field key={f.key} id={`ret-${f.key}`} label={`${f.label} (days)`} hint={`Recommended ${f.recommended}. ${f.hint} 0 or ${f.min}–3650.`}>
-              <Input id={`ret-${f.key}`} type="number" min={0} max={3650} disabled={!editable} value={String(ret[f.key])}
-                onChange={(e) => setRet({ ...ret, [f.key]: e.target.value === "" ? 0 : Number(e.target.value) })} />
-            </Field>
-          ))}
-        </div>
+      {/* The archive panel has its own forms (archive retention): it must not sit inside this form,
+          or its submit bubbles here and a second, stale PATCH overwrites what it saved. */}
+      <div className="flex flex-col gap-4" data-testid="retention">
+        <form id="retention-form" onSubmit={(e) => {
+          e.preventDefault()
+          const patch: Partial<Record<RetentionDays, number>> = {}
+          for (const f of RETENTION_FIELDS) if (ret[f.key] !== data.retention[f.key]) patch[f.key] = ret[f.key]
+          if (Object.keys(patch).length) onSave(patch)
+        }}>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {RETENTION_FIELDS.map((f) => (
+              <Field key={f.key} id={`ret-${f.key}`} label={`${f.label} (days)`} hint={`Recommended ${f.recommended}. ${f.hint} 0 or ${f.min}–3650.`}>
+                <Input id={`ret-${f.key}`} type="number" min={0} max={3650} disabled={!editable} value={String(ret[f.key])}
+                  onChange={(e) => setRet({ ...ret, [f.key]: e.target.value === "" ? 0 : Number(e.target.value) })} />
+              </Field>
+            ))}
+          </div>
+        </form>
         <RetentionArchive enabled={data.retention.archive_to_storage} editable={editable} saving={saving} canDownload={editable}
           onChange={(v) => onSave({ archive_to_storage: v })} />
         {editable && (
@@ -243,10 +251,10 @@ function RetentionPanel({ data, editable, onSave, saving }: { data: PlatformSett
               </Button>
             )}
             <Button type="button" variant="outline" disabled={!dirty || saving} onClick={() => setRet(data.retention)}>Discard</Button>
-            <Button type="submit" disabled={!dirty || saving}>Save retention</Button>
+            <Button type="submit" form="retention-form" disabled={!dirty || saving}>Save retention</Button>
           </div>
         )}
-      </form>
+      </div>
     </Panel>
   )
 }

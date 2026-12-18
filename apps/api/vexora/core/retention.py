@@ -1,9 +1,12 @@
 """Data retention: periodic, audited removal of data older than the configured periods.
 
-Every period is off (0 = keep forever) until an administrator sets it in General
-Settings. Evidence is never purged by retention: alerts linked to an investigation,
-an incident or a response action are kept, and incident evidence and its objects are
-immutable.
+New installations start with the recommended periods; 0 keeps forever. Data is removed
+from the outside in, so nothing still referenced disappears: a closed incident first (only
+with the archive on and only without evidence: evidence is immutable), then the cases,
+response actions and alerts it no longer holds, each by its own period. Alerts linked to a
+kept case, incident or response action are kept; a case linked to a kept incident is kept;
+a response action on an alert of a kept incident, or with an automatic reversal still due,
+is kept.
 
 With ``archive_to_storage`` on, data past its period is first sent to the active storage
 provider (encrypted, see ``vexora.core.archive``) and deleted only after the upload
@@ -16,7 +19,7 @@ import logging
 from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import and_, delete, exists, select, text
+from sqlalchemy import and_, delete, exists, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from vexora.api.context import Actor
@@ -84,11 +87,268 @@ async def _with_messages(db: AsyncSession, rows: list[dict[str, Any]]) -> None:
         r["messages"] = by_conv.get(r["id"], [])
 
 
+def _cases(cutoff: Any) -> tuple[Any, Any, Any, str]:
+    from vexora.soc_operations.incidents.models import IncidentLink
+    from vexora.soc_operations.investigations.models import Investigation
+
+    t = Investigation.__table__
+    where = and_(
+        t.c.status.in_(("concluded", "closed")),
+        t.c.updated_at < cutoff,
+        ~exists().where(IncidentLink.kind == "investigation", IncidentLink.ref_id == t.c.id),
+    )
+    return t, where, t.c.updated_at, "updated_at"
+
+
+async def _case_children(db: AsyncSession, rows: list[dict[str, Any]]) -> None:
+    """A case is archived with its activity, alert links and AI analyses (deleted with it)."""
+    from vexora.soc_operations.investigations.models import (
+        InvestigationAlert,
+        InvestigationAnalysis,
+        InvestigationEntry,
+    )
+
+    await _attach(
+        db,
+        rows,
+        "investigation_id",
+        entries=InvestigationEntry,
+        alerts=InvestigationAlert,
+        analyses=InvestigationAnalysis,
+    )
+
+
+# Alerts of a case removed by retention that were never closed (the case was concluded without
+# "apply to alerts") would otherwise stay forever. After the case is gone they follow its
+# verdict, like "apply to alerts" would have done, and then the alert period.
+CASE_ALERTS_LIMIT = 50_000
+
+
+async def _case_alerts(db: AsyncSession, cutoff: Any) -> dict[Any, str]:
+    """Open alerts of the cases about to be removed -> the status their verdict gives."""
+    from vexora.soc_operations.alerts.models import Alert
+    from vexora.soc_operations.incidents.models import IncidentLink
+    from vexora.soc_operations.investigations.models import InvestigationAlert
+
+    t, where, _, _ = _cases(cutoff)
+    rows = await db.execute(
+        select(InvestigationAlert.alert_id, t.c.verdict)
+        .join(t, t.c.id == InvestigationAlert.investigation_id)
+        .join(Alert, Alert.id == InvestigationAlert.alert_id)
+        .where(
+            where,
+            Alert.status.not_in(("resolved", "false_positive")),
+            ~exists().where(IncidentLink.kind == "alert", IncidentLink.ref_id == Alert.id),
+        )
+        .limit(CASE_ALERTS_LIMIT)
+    )
+    out: dict[Any, str] = {}
+    for alert_id, verdict in rows:
+        status = "false_positive" if verdict == "false_positive" else "resolved"
+        # an alert in several cases is a false positive only if every case says so
+        out[alert_id] = "resolved" if out.get(alert_id) == "resolved" else status
+    return out
+
+
+async def _close_released_alerts(db: AsyncSession, actor: Actor, pending: dict[Any, str]) -> int:
+    """Close the alerts whose cases are now gone (still in another case: left alone)."""
+    from vexora.soc_operations.alerts.models import Alert
+    from vexora.soc_operations.investigations.models import InvestigationAlert
+
+    closed = 0
+    for status in ("false_positive", "resolved"):
+        ids = [a for a, s in pending.items() if s == status]
+        if not ids:
+            continue
+        res = await db.execute(
+            update(Alert)
+            .where(
+                Alert.id.in_(ids),
+                Alert.status.not_in(("resolved", "false_positive")),
+                ~exists().where(InvestigationAlert.alert_id == Alert.id),
+            )
+            .values(
+                status=status,
+                status_updated_at=utcnow(),
+                status_updated_by_id=None,
+                status_reason="Closed by data retention: its case was concluded and removed.",
+            )
+        )
+        closed += int(res.rowcount or 0)
+    if closed:
+        audit.record(
+            db,
+            category="configuration",
+            action="retention.case_alerts_closed",
+            actor=actor,
+            details={"closed": closed},
+        )
+    await db.commit()
+    return closed
+
+
+def _incidents(cutoff: Any) -> tuple[Any, Any, Any, str]:
+    from vexora.soc_operations.incidents.models import Incident, IncidentEvidence
+
+    t = Incident.__table__
+    where = and_(
+        t.c.status == "closed",
+        t.c.closed_at.is_not(None),
+        t.c.closed_at < cutoff,
+        ~exists().where(IncidentEvidence.incident_id == t.c.id),
+    )
+    return t, where, t.c.closed_at, "closed_at"
+
+
+async def _incident_children(db: AsyncSession, rows: list[dict[str, Any]]) -> None:
+    """An incident is archived with its timeline, tasks and links (deleted with it)."""
+    from vexora.soc_operations.incidents.models import IncidentEntry, IncidentLink, IncidentTask
+
+    await _attach(
+        db, rows, "incident_id", entries=IncidentEntry, tasks=IncidentTask, links=IncidentLink
+    )
+
+
+def _response_actions(cutoff: Any) -> tuple[Any, Any, Any, str]:
+    from vexora.automation.response.models import ResponseAction
+    from vexora.soc_operations.incidents.models import IncidentLink
+
+    t = ResponseAction.__table__
+    where = and_(
+        t.c.status.in_(("succeeded", "failed", "rejected", "cancelled")),
+        t.c.created_at < cutoff,
+        # an automatic reversal (unblock) still due keeps its action
+        ~and_(
+            t.c.status == "succeeded",
+            t.c.reversed_by_id.is_(None),
+            t.c.expires_at.is_not(None),
+            t.c.expires_at > func.now(),
+        ),
+        # an action on an alert of a kept incident stays with that incident
+        ~exists().where(
+            t.c.alert_id.is_not(None),
+            IncidentLink.kind == "alert",
+            IncidentLink.ref_id == t.c.alert_id,
+        ),
+    )
+    return t, where, t.c.created_at, "created_at"
+
+
+async def _attach(db: AsyncSession, rows: list[dict[str, Any]], fk: str, **children: Any) -> None:
+    ids = [r["id"] for r in rows]
+    for name, model in children.items():
+        c = model.__table__
+        by: dict[Any, list[dict[str, Any]]] = {}
+        for x in (await db.execute(select(c).where(c.c[fk].in_(ids)))).mappings():
+            by.setdefault(x[fk], []).append(dict(x))
+        for r in rows:
+            r[name] = by.get(r["id"], [])
+
+
+# --------------------------------------------------------------------------- operational logs
+
+
+def _op(model_path: str, time_col: str, extra: Any = None) -> Any:
+    def dataset(cutoff: Any) -> tuple[Any, Any, Any, str]:
+        import importlib
+
+        module, name = model_path.rsplit(".", 1)
+        t = getattr(importlib.import_module(module), name).__table__
+        col = t.c[time_col]
+        where = col < cutoff if extra is None else and_(col < cutoff, extra(t))
+        return t, where, col, time_col
+
+    return dataset
+
+
+async def _run_children(db: AsyncSession, rows: list[dict[str, Any]]) -> None:
+    from vexora.ai_intelligence.orchestration.models import OrchestrationEvent, OrchestrationStep
+
+    await _attach(db, rows, "run_id", steps=OrchestrationStep, events=OrchestrationEvent)
+
+
+_TERMINAL_RUN = ("completed", "blocked", "failed", "cancelled", "rejected")
+
+# key, setting, dataset, enrich. Order matters: incidents release cases, response actions
+# and alerts; cases and response actions release alerts, so one run can go all the way.
 DATASETS = (
+    ("incidents", "incident_days", _incidents, _incident_children),
+    ("cases", "case_days", _cases, _case_children),
+    ("response_actions", "response_action_days", _response_actions, None),
     ("closed_alerts", "closed_alert_days", _closed_alerts, None),
     ("copilot_conversations", "copilot_days", _copilot, _with_messages),
     ("hunt_runs", "hunt_run_days", _hunts, None),
+    (
+        "orchestration_runs",
+        "operational_days",
+        _op(
+            "vexora.ai_intelligence.orchestration.models.OrchestrationRun",
+            "created_at",
+            lambda t: t.c.status.in_(_TERMINAL_RUN),
+        ),
+        _run_children,
+    ),
+    (
+        "ai_invocations",
+        "operational_days",
+        _op("vexora.ai_intelligence.llm.models.AIInvocation", "created_at"),
+        None,
+    ),
+    (
+        "connector_sync_jobs",
+        "operational_days",
+        _op(
+            "vexora.integrations.connectors.models.ConnectorSyncJob",
+            "started_at",
+            lambda t: t.c.status != "running",
+        ),
+        None,
+    ),
+    (
+        "playbook_runs",
+        "operational_days",
+        _op(
+            "vexora.automation.response.models.PlaybookRun",
+            "created_at",
+            lambda t: t.c.finished_at.is_not(None),
+        ),
+        None,
+    ),
+    (
+        "skill_runs",
+        "operational_days",
+        _op("vexora.ai_intelligence.skills.models.SkillRun", "started_at"),
+        None,
+    ),
+    (
+        "notification_deliveries",
+        "operational_days",
+        _op(
+            "vexora.integrations.notify.models.NotificationDelivery",
+            "created_at",
+            lambda t: t.c.status != "pending",
+        ),
+        None,
+    ),
+    (
+        "schedule_executions",
+        "operational_days",
+        _op(
+            "vexora.ai_intelligence.orchestration.models.ScheduledOperationExecution",
+            "triggered_at",
+        ),
+        None,
+    ),
+    (
+        "detection_hits",
+        "operational_days",
+        _op("vexora.threat_intelligence.detection.models.DetectionHit", "created_at"),
+        None,
+    ),
 )
+
+# Deleted only after a successful upload to the storage provider (never in delete-only mode).
+ARCHIVE_ONLY = frozenset({"incidents"})
 
 
 # --------------------------------------------------------------------------- run
@@ -159,9 +419,13 @@ async def _run(db: AsyncSession, r: Any, actor: Actor) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for key, field, dataset, _ in DATASETS:
         days = getattr(r, field)
-        if days:
-            t, where, _, _ = dataset(utcnow() - timedelta(days=days))
+        if days and key not in ARCHIVE_ONLY:
+            cutoff = utcnow() - timedelta(days=days)
+            pending = await _case_alerts(db, cutoff) if key == "cases" else {}
+            t, where, _, _ = dataset(cutoff)
             out[key] = int((await db.execute(delete(t).where(where))).rowcount or 0)
+            if pending:
+                out["case_alerts_closed"] = await _close_released_alerts(db, actor, pending)
     if any(out.values()):
         audit.record(
             db,
@@ -200,6 +464,7 @@ async def _run_archiving(db: AsyncSession, r: Any, actor: Actor) -> dict[str, An
             continue
         cutoff = utcnow() - timedelta(days=days)
         t, where, order, time_key = dataset(cutoff)
+        pending = await _case_alerts(db, cutoff) if key == "cases" else {}
         try:
             res = await archive.archive_and_delete(
                 db,
@@ -216,9 +481,13 @@ async def _run_archiving(db: AsyncSession, r: Any, actor: Actor) -> dict[str, An
             await db.rollback()
             log.warning("retention archive failed for %s: %s", key, str(exc)[:300])
             errors[key] = str(exc)[:300]
+            if pending:  # batches archived before the failure are gone: close their alerts
+                await _close_released_alerts(db, actor, pending)
             continue
         out[key] = res["deleted"]
         archived[key] = res["archives"]
+        if pending:
+            out["case_alerts_closed"] = await _close_released_alerts(db, actor, pending)
     if r.audit_days:
         try:
             res = await _audit_archived(db, r.audit_days, actor)

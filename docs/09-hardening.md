@@ -21,14 +21,20 @@
 
 ## Data retention
 
-**General Settings → Data retention**: days to keep. 0 means keep forever, which is the default for everything.
+**General Settings → Data retention**: days to keep; 0 means keep forever. New installations start with the recommended periods; installations upgraded from before them keep 0 (keep forever) until an administrator applies them (**Use recommended periods**).
 
-| Data | Minimum | Notes |
-|---|---|---|
-| Audit log | 90 days | Also enforced by the database. Only the oldest part of the chain is deleted; the hash of the last removed entry is recorded (`audit.retention_purge`, `anchor`) and verification continues from it |
-| Resolved / false-positive alerts | 30 days | Alerts linked to an investigation, incident or response action are always kept |
-| AI Copilot conversations | 7 days | By last activity |
-| Threat hunting results | 7 days | Saved hunts are kept |
+| Data | Recommended | Minimum | Notes |
+|---|---|---|---|
+| Audit log | 365 days | 90 days | Also enforced by the database. Only the oldest part of the chain is deleted; the hash of the last removed entry is recorded (`audit.retention_purge`, `anchor`) and verification continues from it |
+| Resolved / false-positive alerts | 180 days | 30 days | Alerts linked to a case, incident or response action are kept while that exists |
+| AI Copilot conversations | 90 days | 7 days | By last activity |
+| Threat hunting results | 90 days | 7 days | Saved hunts are kept |
+| Concluded / closed cases | 365 days | 90 days | With activity, alert links and AI analyses. A case linked to an incident is kept while the incident exists. Its alerts that were never closed then follow its verdict (false positive or resolved; `retention.case_alerts_closed`), unless they are in another kept case or an incident |
+| Closed incidents | 730 days | 180 days | **Archive mode only** (never deleted without a copy). Incidents with evidence are always kept: evidence is immutable. Archived with timeline, tasks and links |
+| Finished response actions | 730 days | 180 days | Kept while their alert belongs to a kept incident or an automatic unblock is still due |
+| Operational logs | 90 days | 30 days | Connector syncs, AI calls, orchestrator runs (with steps and events), playbook and skill runs, sent / failed notification deliveries, schedule executions, detection matches |
+
+Data is removed from the outside in, in this order: incidents, cases, response actions, alerts, then the rest. Removing an incident releases its cases, response actions and alerts to their own periods, so nothing still referenced disappears.
 
 **How it runs**
 - **Automatic:** the worker applies the periods once a day, coordinated across workers, and records `retention.checked` / `retention.purge`.
