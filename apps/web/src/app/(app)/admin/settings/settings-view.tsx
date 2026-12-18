@@ -147,11 +147,12 @@ function SettingsForm({ data }: { data: PlatformSettings }) {
 
 type RetentionDays = Exclude<keyof RetentionSettings, "archive_to_storage">
 
-const RETENTION_FIELDS: { key: RetentionDays; label: string; min: number; hint: string }[] = [
-  { key: "audit_days", label: "Audit log", min: 90, hint: "The hash chain stays verifiable after purging. Minimum 90 days, also enforced by the database." },
-  { key: "closed_alert_days", label: "Resolved / false-positive alerts", min: 30, hint: "Alerts linked to an investigation, incident or response action are always kept." },
-  { key: "copilot_days", label: "AI Copilot conversations", min: 7, hint: "Measured from the last message." },
-  { key: "hunt_run_days", label: "Threat hunting results", min: 7, hint: "Saved hunts are kept; only past run results are removed." },
+// Recommended periods (the defaults of a new installation; mirrors RETENTION_RECOMMENDED in the API).
+const RETENTION_FIELDS: { key: RetentionDays; label: string; min: number; recommended: number; hint: string }[] = [
+  { key: "audit_days", label: "Audit log", min: 90, recommended: 365, hint: "12 months (PCI DSS, common ISO 27001 practice). The hash chain stays verifiable after purging; minimum 90 days, also enforced by the database." },
+  { key: "closed_alert_days", label: "Resolved / false-positive alerts", min: 30, recommended: 180, hint: "Enough for trend and recurrence review. Alerts linked to an investigation, incident or response action are always kept." },
+  { key: "copilot_days", label: "AI Copilot conversations", min: 7, recommended: 90, hint: "Measured from the last message." },
+  { key: "hunt_run_days", label: "Threat hunting results", min: 7, recommended: 90, hint: "Saved hunts are kept; only past run results are removed." },
 ]
 
 interface MailChannel { id: string; kind: string; name: string; enabled: boolean }
@@ -214,8 +215,9 @@ function PasswordResetPanel({ enabled, editable, saving, channelId, onChange, on
 function RetentionPanel({ data, editable, onSave, saving }: { data: PlatformSettings; editable: boolean; onSave: (r: Partial<RetentionSettings>) => void; saving: boolean }) {
   const [ret, setRet] = useState<RetentionSettings>(data.retention)
   const dirty = RETENTION_FIELDS.some((f) => ret[f.key] !== data.retention[f.key])
+  const recommended = RETENTION_FIELDS.every((f) => ret[f.key] === f.recommended)
   return (
-    <Panel title="Data retention" className="xl:col-span-2" description="Days to keep; 0 keeps forever. Applied once a day and recorded in the audit log; incident evidence is never purged.">
+    <Panel title="Data retention" className="xl:col-span-2" description="Days to keep; 0 keeps forever. New installations start with the recommended periods; change them to fit your policy or regulation. Applied once a day and recorded in the audit log; incident evidence is never purged.">
       <form className="flex flex-col gap-4" data-testid="retention" onSubmit={(e) => {
         e.preventDefault()
         const patch: Partial<Record<RetentionDays, number>> = {}
@@ -224,7 +226,7 @@ function RetentionPanel({ data, editable, onSave, saving }: { data: PlatformSett
       }}>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {RETENTION_FIELDS.map((f) => (
-            <Field key={f.key} id={`ret-${f.key}`} label={`${f.label} (days)`} hint={`${f.hint} 0 or ${f.min}–3650.`}>
+            <Field key={f.key} id={`ret-${f.key}`} label={`${f.label} (days)`} hint={`Recommended ${f.recommended}. ${f.hint} 0 or ${f.min}–3650.`}>
               <Input id={`ret-${f.key}`} type="number" min={0} max={3650} disabled={!editable} value={String(ret[f.key])}
                 onChange={(e) => setRet({ ...ret, [f.key]: e.target.value === "" ? 0 : Number(e.target.value) })} />
             </Field>
@@ -233,7 +235,13 @@ function RetentionPanel({ data, editable, onSave, saving }: { data: PlatformSett
         <RetentionArchive enabled={data.retention.archive_to_storage} editable={editable} saving={saving} canDownload={editable}
           onChange={(v) => onSave({ archive_to_storage: v })} />
         {editable && (
-          <div className="flex justify-end gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {!recommended && (
+              <Button type="button" variant="ghost" className="mr-auto" disabled={saving} data-testid="retention-recommended"
+                onClick={() => setRet({ ...ret, ...Object.fromEntries(RETENTION_FIELDS.map((f) => [f.key, f.recommended])) })}>
+                Use recommended periods
+              </Button>
+            )}
             <Button type="button" variant="outline" disabled={!dirty || saving} onClick={() => setRet(data.retention)}>Discard</Button>
             <Button type="submit" disabled={!dirty || saving}>Save retention</Button>
           </div>

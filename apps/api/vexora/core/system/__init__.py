@@ -1,1 +1,1 @@
-"""System: version, signed releases, the update channel and support bundles."""
+"""System: version, signed releases and the update channel."""

@@ -34,7 +34,7 @@ vexora-ai-cares-cit/
 │   │   │   │   ├── dashboard/         dashboard
 │   │   │   │   └── reports/           PDF reports
 │   │   │   ├── core/                Administration & platform: identity, rbac, audit, settings,
-│   │   │   │                          security, retention, system (version, signed updates, support bundle)
+│   │   │   │                          security, retention, system (version, signed updates)
 │   │   │   ├── api/                 HTTP cross-cutting: errors, middleware, pagination, logging
 │   │   │   ├── db/                  engine, session, base model, model registry (db/models.py)
 │   │   │   ├── config.py · cli.py · main.py

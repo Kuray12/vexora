@@ -1,4 +1,4 @@
-"""System API: version, updates (check / install / offline bundle) and support bundle."""
+"""System API: version and updates (check / install / offline bundle)."""
 
 from __future__ import annotations
 
@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request, status
-from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from python_multipart.exceptions import MultipartParseError
 from python_multipart.multipart import MultipartParser as PushMultipartParser
@@ -18,8 +17,7 @@ import vexora
 from vexora.api.errors import AppError, Conflict, ValidationFailed
 from vexora.core.audit import service as audit
 from vexora.core.identity.deps import AuthContext, current_auth, require_permission
-from vexora.core.system import support, updates
-from vexora.db.base import utcnow
+from vexora.core.system import updates
 from vexora.db.session import get_db
 
 router = APIRouter(prefix="/system", tags=["system"])
@@ -203,27 +201,3 @@ async def _stream_bundle(request: Request, path: Path) -> None:
             raise ValidationFailed("Malformed multipart body.") from exc
     if counts["files"] != 1:
         raise ValidationFailed("A 'file' field is required.")
-
-
-@router.get("/support-bundle")
-async def support_bundle(
-    db: DB, auth: AuthContext = Depends(require_permission("settings.manage"))
-) -> Response:
-    data = await support.build(db)
-    audit.record(
-        db,
-        category="configuration",
-        action="system.support_bundle",
-        actor=auth.actor,
-        details={"bytes": len(data)},
-    )
-    await db.commit()
-    name = f"vexora-support-{vexora.__version__}-{utcnow():%Y%m%d-%H%M}.zip"
-    return Response(
-        content=data,
-        media_type="application/zip",
-        headers={
-            "Content-Disposition": f'attachment; filename="{name}"',
-            "Cache-Control": "no-store",
-        },
-    )

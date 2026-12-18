@@ -1,7 +1,7 @@
 "use client"
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { CheckCircle2, Download, GitBranch, Loader2, PackageOpen, RefreshCw, ShieldAlert, XCircle } from "lucide-react"
+import { CheckCircle2, Download, GitBranch, Loader2, RefreshCw, ShieldAlert, XCircle } from "lucide-react"
 import { useState } from "react"
 import { toast } from "sonner"
 
@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Panel } from "@/components/ui/panel"
 import { ErrorState, LoadingState } from "@/components/ui/states"
-import { api, apiUrl } from "@/lib/api"
+import { api } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { formatDateTime, formatRelative } from "@/lib/format"
 import { toastError } from "@/lib/hooks"
@@ -163,11 +163,6 @@ export function SystemView() {
                 <input type="file" accept=".tar" aria-label="Offline bundle" disabled={upload.isPending || busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) upload.mutate(f); e.target.value = "" }} />
                 {upload.isPending && <span className="flex items-center gap-1.5"><Loader2 className="size-3.5 animate-spin" /> Uploading and verifying the signature…</span>}
               </label>
-            </Panel>
-          )}
-          {manage && (
-            <Panel title="Support" description="Send this to Clarus-IT support with your bug report: versions, health and recent failures. No secrets, alert contents or evidence.">
-              <Button variant="outline" asChild><a href={apiUrl("/system/support-bundle")}><PackageOpen className="size-4" /> Download support bundle</a></Button>
             </Panel>
           )}
         </div>

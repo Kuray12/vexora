@@ -56,15 +56,28 @@ RETENTION_MINIMUM = {
 }
 
 
+# Recommended periods, the defaults of a new installation (installations from before 1.1 keep
+# their explicit values, see migration d8e4b1c7f2a9). Audit log 12 months (PCI DSS 10.5.1,
+# common ISO 27001 practice); closed alerts 6 months, enough for trend and recurrence review;
+# Copilot conversations and hunt results 90 days. Raise them where a regulation asks for more.
+RETENTION_RECOMMENDED = {
+    "audit_days": 365,
+    "closed_alert_days": 180,
+    "copilot_days": 90,
+    "hunt_run_days": 90,
+}
+
+
 class RetentionSettings(BaseModel):
     """Days to keep; 0 = keep forever. Audit logs: at least 90 days (also enforced by the
-    database)."""
+    database). Defaults are the recommended periods."""
 
     model_config = ConfigDict(extra="forbid")
-    audit_days: int = 0
-    closed_alert_days: int = 0  # resolved / false-positive alerts not linked to a case
-    copilot_days: int = 0
-    hunt_run_days: int = 0
+    audit_days: int = RETENTION_RECOMMENDED["audit_days"]
+    # resolved / false-positive alerts not linked to a case
+    closed_alert_days: int = RETENTION_RECOMMENDED["closed_alert_days"]
+    copilot_days: int = RETENTION_RECOMMENDED["copilot_days"]
+    hunt_run_days: int = RETENTION_RECOMMENDED["hunt_run_days"]
     # Send data past its period to the active storage provider (encrypted) before deleting it.
     archive_to_storage: bool = False
     # Retention archives older than this are deleted from the storage provider (blob and

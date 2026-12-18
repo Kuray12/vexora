@@ -1,11 +1,10 @@
-"""Maintenance: signed releases, update feed, install requests, offline bundles, support bundle."""
+"""Maintenance: signed releases, update feed, install requests, offline bundles."""
 
 from __future__ import annotations
 
 import io
 import json
 import tarfile
-import zipfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -17,7 +16,7 @@ from sqlalchemy import delete
 import vexora
 from tests.conftest import login, make_user
 from vexora.core.settings.models import SystemSetting
-from vexora.core.system import releases, support, updates
+from vexora.core.system import releases, updates
 from vexora.db.session import get_sessionmaker
 
 IMG = {
@@ -196,20 +195,11 @@ async def test_auto_install_follows_the_policy(key, updates_dir, monkeypatch) ->
     assert not real_in_window(p, at + timedelta(hours=4))
 
 
-async def test_support_bundle_is_redacted(app) -> None:  # type: ignore[no-untyped-def]
-    assert support.redact('password="hunter2" url=postgres://u:pw@db/x token: abc') == (
-        'password="***" url=postgres://***:***@db/x token: ***'
-    )
+async def test_support_bundle_is_removed(app) -> None:  # type: ignore[no-untyped-def]
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as c:
-        await login(c, await make_user("administrator"))
+        await login(c, await make_user("super_admin"))
         r = await c.get("/api/v1/system/support-bundle")
-        assert r.status_code == 200 and r.headers["content-type"] == "application/zip"
-        body = zipfile.ZipFile(io.BytesIO(r.content)).read("vexora-support.json").decode()
-        data = json.loads(body)
-        assert data["platform"]["version"] and "audit_chain" in data
-        import os
-
-        assert os.environ["VEXORA_SECRET_KEY"] not in body
+        assert r.status_code in (404, 405)
 
 
 async def test_git_mode_check_and_install(app, updates_dir) -> None:  # type: ignore[no-untyped-def]

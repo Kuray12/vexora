@@ -119,7 +119,7 @@ Open **http://<server>:3080**, sign in and enrol MFA.
 - [ ] Remove the `127.0.0.1` port mappings of postgres, redis and the API on shared hosts.
 - [ ] Optional: enable the updater: `docker compose --profile updater up -d updater`.
 - [ ] Optional: connect S3-compatible storage for evidence and reports (**Integrations → Storage Providers**).
-- [ ] Set data-retention periods, and optionally archive to the storage provider before deletion (**Administration → General Settings**).
+- [ ] Check the data-retention periods (new installations start with the recommended ones: audit log 365 days, closed alerts 180, Copilot and hunt results 90; upgraded installations keep theirs, use **Use recommended periods**), and optionally archive to the storage provider before deletion (**Administration → General Settings**).
 - [ ] If you use self-service password reset, pin the account e-mail channel (**General Settings → Self-service password reset**); reset mail stays off until one is pinned.
 - [ ] Optional: change `VEXORA_DOCKER_IP_RANGE` / `VEXORA_GATEWAY_IP` if `172.30.10.0/24` overlaps a network you use.
 - [ ] Host names of your SIEM / EDR must resolve from the VEXORA host (its DNS server). Otherwise use the IP address in the connector URL and the host name under **TLS server name**.
@@ -165,7 +165,7 @@ Releases are **signed by Clarus-IT** and **pulled by the platform**; nobody need
 
 **Before upgrading, read the release's entries in [CHANGELOG.md](CHANGELOG.md).** Entries marked ⚠ need action (for the current release, among others: set `VEXORA_PUBLIC_URL`, pin the password-reset e-mail channel, re-request response actions approved before the upgrade, set `trustedProxies` on Helm).
 
-Check the running version in the page footer or under **System & Updates**. For bug reports, attach the **support bundle** from the same page: it contains no secrets, alert contents or evidence.
+Check the running version in the page footer or under **System & Updates**; mention it in bug reports.
 
 ## Backup & restore
 

@@ -1,6 +1,5 @@
-"""Hardening of the update channel and support bundle: signed feed freshness (H29), streamed
-feed download (H30), uncompressed bundles only (H31), git auto-install only of verified
-commits (H32), scrubbed error texts in the support bundle (H33).
+"""Hardening of the update channel: signed feed freshness (H29), streamed feed download (H30),
+uncompressed bundles only (H31), git auto-install only of verified commits (H32).
 
 Releases are signed with throwaway keys generated per test.
 """
@@ -24,7 +23,7 @@ from vexora.api.context import Actor
 from vexora.api.errors import ValidationFailed
 from vexora.core.settings import service as settings
 from vexora.core.settings.models import SystemSetting
-from vexora.core.system import releases, support, updates
+from vexora.core.system import releases, updates
 from vexora.db.session import get_sessionmaker
 
 NOW = datetime(2026, 12, 16, 12, 0, tzinfo=UTC)
@@ -230,25 +229,3 @@ async def test_git_auto_install_needs_verified_signatures(monkeypatch) -> None: 
                 actor,
                 settings.SettingsPatch(updates=settings.UpdatesPatch(auto_install=before)),
             )
-
-
-# --------------------------------------------------------------------------- H33 support bundle
-
-
-def test_support_bundle_scrubs_free_text_errors() -> None:
-    raw = (
-        "connection failed: HTTP 401 from https://siem.corp.example:9200/_search?session=Zx9 "
-        '{"error":"invalid key","detail":"abc"} for admin@corp.example; '
-        "session 9f8e7d6c5b4a39281706f5e4d3c2b1a0aa expired; X-Auth eyJhbGciOiJIUzI1NiJ9.e30.ZRrH"
-    )
-    out = support.scrub_error(raw)
-    assert out is not None
-    for leaked in ("_search", "session=Zx9", "invalid key", "admin@corp.example",
-                   "9f8e7d6c5b4a39281706f5e4d3c2b1a0aa", "eyJhbGciOiJIUzI1NiJ9"):  # fmt: skip
-        assert leaked not in out
-    assert "HTTP 401" in out and "siem.corp.example:9200" in out
-    assert support.scrub_error("connection failed: [Errno 111] Connection refused") == (
-        "connection failed: [Errno 111] Connection refused"
-    )
-    assert support.scrub_error(None) is None
-    assert len(support.scrub_error("x " * 1000) or "") <= support.ERROR_MAX + 3

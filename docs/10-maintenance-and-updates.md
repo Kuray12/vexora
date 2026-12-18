@@ -12,7 +12,6 @@ VEXORA runs in the client's environment, and Clarus-IT has **no access to it**. 
    sign manifest (Ed25519)                        ▲                ▸ health ▸ rollback
    publish feed ─► https://…/stable.json ◄─────── check (outbound HTTPS, every 6 h)
    offline bundle ─► delivered by hand ──────────► upload in System & Updates (air-gapped)
- support bundle ◄── sent by the client administrator ◄── Download support bundle
 ```
 
 **What the client needs**
@@ -31,7 +30,6 @@ VEXORA runs in the client's environment, and Clarus-IT has **no access to it**. 
 
   Automatic installs need the updater running and happen only inside the window.
 - **Offline update:** upload the signed `.tar` bundle supplied by Clarus-IT.
-- **Download support bundle:** for bug reports (section 5).
 
 The footer shows the running version on every page.
 
@@ -184,29 +182,12 @@ uv run --directory apps/api python ../../release/release.py bundle --version X
 - The public key is committed to `release_keys/`.
 - **Rotation:** ship a release that trusts both keys, then switch signing.
 
-## 5. Fixing bugs without access: the support bundle
+## 5. Fixing bugs without access
 
-**What the client sends:** the administrator downloads **System & Updates → Download support bundle** and sends it to Clarus-IT support.
+The client describes the problem (version from the page footer, the affected page, the time
+and the error shown). There is no download of diagnostic data from the platform.
 
-**What it contains**
-- Versions and the schema revision.
-- Settings shapes.
-- Updater and update history.
-- Audit-chain status and worker heartbeats.
-- Every connector's health and last error.
-- Failed syncs (3 days), agent-step outcomes and AI-call outcomes.
-
-Connector and sync **error texts are scrubbed** before they are written: URL paths and query
-strings, JSON / quoted response bodies, e-mail addresses and long token-like strings are
-removed and each error is cut to 240 characters, so a vendor response quoted in an error
-cannot carry a token into the bundle.
-
-**What it never contains**
-- Secrets, alert contents or evidence.
-- Values that look like secrets. These are redacted again before zipping, and the administrator can read the JSON before sending it.
-
-**Workflow**
-1. Reproduce the issue from the bundle.
+1. Reproduce the issue on a lab installation of the same version.
 2. Write a failing test, fix it, and release a PATCH.
 3. The client receives it through the channel.
 
@@ -222,7 +203,7 @@ cannot carry a token into the bundle.
 ## Validation status (this delivery)
 
 **Tested**
-- API: signature binding, tamper and unknown-key refusal, upgrade path, feed check, install request, one install at a time, offline bundle accept/reject, the automatic policy, and support-bundle redaction (backend tests).
+- API: signature binding, tamper and unknown-key refusal, upgrade path, feed check, install request, one install at a time, offline bundle accept/reject, and the automatic policy (backend tests).
 - Updater state machine against a scripted Docker: success, untrusted release, version and upgrade-path refusal, image-ID mismatch, failed migration, unhealthy-version rollback, backup restore (8 tests).
 
 **Run on the lab**
