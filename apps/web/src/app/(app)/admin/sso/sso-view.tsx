@@ -50,7 +50,7 @@ const KEY = ["identity-providers"]
 // identity provider needs all of them, because it decides who signs in as whom.
 const PRIVILEGED = [
   "users.manage", "roles.manage", "settings.manage", "integrations.create", "integrations.update",
-  "integrations.delete", "ai.manage", "skills.create", "skills.update", "skills.manage",
+  "integrations.delete", "ai.manage", "ai.settings", "skills.create", "skills.update", "skills.manage",
   "detection.manage", "detection.approve", "detection.approve_own", "playbooks.manage",
   "agents.manage", "operations.manage", "response.approve", "response.approve_own", "response.execute",
 ]

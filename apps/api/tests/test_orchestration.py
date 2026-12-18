@@ -531,11 +531,17 @@ async def test_orchestrator_api_rbac_and_flow(client: AsyncClient, app) -> None:
         assert (
             await l1.patch("/api/v1/agents/threat_hunter", json={"enabled": False})
         ).status_code == 403
-        r = await mgr.patch("/api/v1/agents/threat_hunter", json={"timeout_seconds": 600})
-        assert r.status_code == 200 and r.json()["timeout_seconds"] == 600
+        # AI configuration is for Super Admin, Administrator and Security Engineer
         assert (
-            await mgr.patch("/api/v1/agents/threat_hunter", json={"timeout_seconds": 1})
-        ).status_code == 422
+            await mgr.patch("/api/v1/agents/threat_hunter", json={"timeout_seconds": 600})
+        ).status_code == 403
+        async with AsyncClient(transport=t, base_url="http://testserver") as eng:
+            await login(eng, await make_user("security_engineer"))
+            r = await eng.patch("/api/v1/agents/threat_hunter", json={"timeout_seconds": 600})
+            assert r.status_code == 200 and r.json()["timeout_seconds"] == 600
+            assert (
+                await eng.patch("/api/v1/agents/threat_hunter", json={"timeout_seconds": 1})
+            ).status_code == 422
 
         # Scheduled operations
         too_often = await mgr.post(

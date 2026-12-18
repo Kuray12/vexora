@@ -56,7 +56,7 @@ export function HubView() {
   if (q.isPending) return <><PageHeader title="Agent Hub" /><LoadingState /></>
   if (q.isError) return <><PageHeader title="Agent Hub" /><ErrorState error={q.error} onRetry={() => void q.refetch()} /></>
   const byKey = Object.fromEntries(q.data.agents.map((a) => [a.key, a]))
-  const manage = can("ai.manage")
+  const manage = can("ai.settings") || can("ai.manage")
   return (
     <>
       <PageHeader title="Agent Hub"

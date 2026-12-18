@@ -97,7 +97,7 @@ export const NAVIGATION: NavGroup[] = [
     label: "AI Intelligence",
     items: [
       { label: "AI SOC Orchestrator", href: "/ai/orchestrator", icon: BrainCircuit, anyOf: ["ai.read"], status: "available" },
-      { label: "AI Settings", href: "/ai/settings", icon: Settings, anyOf: ["ai.execute", "ai.read", "skills.read"], status: "available" },
+      { label: "AI Settings", href: "/ai/settings", icon: Settings, anyOf: ["ai.settings"], status: "available" },
       { label: "Autonomous Operations", href: "/ai/operations", icon: CalendarClock, anyOf: ["ai.read"], status: "available" },
       { label: "Execution History", href: "/ai/executions", icon: ScrollText, anyOf: ["ai.read"], status: "available" },
       { label: "AI Copilot", href: "/ai/copilot", icon: Sparkles, anyOf: ["ai.execute"], status: "available" },

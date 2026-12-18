@@ -5,6 +5,7 @@ import { useState } from "react"
 import { EyeOff, Sparkles } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
+import { useAuth } from "@/lib/auth"
 
 export interface AIStepOutput {
   ai?: { invocation_id: string; provider: string; model: string; pseudonymized: boolean; entities_masked: number }
@@ -42,6 +43,7 @@ export function EvidenceRefs({ ids, refs, max = 6 }: { ids?: string[]; refs?: Re
 }
 
 export function AIOutput({ out }: { out: AIStepOutput }) {
+  const { can } = useAuth()
   if (!out.ai) return null
   const r = out.report
   return (
@@ -53,7 +55,9 @@ export function AIOutput({ out }: { out: AIStepOutput }) {
         {out.ai.pseudonymized && <span className="inline-flex items-center gap-1"><EyeOff className="size-3" /> {out.ai.entities_masked} values masked before sending</span>}
       </p>
       {!!out.skills_applied?.length && (
-        <p className="text-subtle" data-testid="skills-applied">Methodology from skills: {out.skills_applied.map((s) => <Link key={s.key} href="/ai/settings?tab=skills" className="mr-1 text-primary hover:underline">{s.name} v{s.version}</Link>)}</p>
+        <p className="text-subtle" data-testid="skills-applied">Methodology from skills: {out.skills_applied.map((s) => can("ai.settings")
+          ? <Link key={s.key} href="/ai/settings?tab=skills" className="mr-1 text-primary hover:underline">{s.name} v{s.version}</Link>
+          : <span key={s.key} className="mr-1">{s.name} v{s.version}</span>)}</p>
       )}
       {r && r.timeline.length > 0 && (
         <div>

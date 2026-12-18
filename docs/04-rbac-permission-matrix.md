@@ -42,6 +42,7 @@ not exist yet, and the UI marks it *Planned*.
 | `ai.manage` | AI | Configure LLM providers & model routing | P3 |
 | `orchestrator.manage` | AI | Cancel, pause and resume orchestration runs | **V2-B** |
 | `agents.manage` | AI | Enable/disable agents, change their limits | **V2-B** |
+| `ai.settings` | AI | Open AI Settings; configure the copilot agents and their knowledge | P3 |
 | `operations.manage` | AI | Create/change scheduled autonomous operations | **V2-B** |
 | `skills.read` | Skills | View installed skills & marketplace | P7 |
 | `skills.create` | Skills | Author custom skills | P7 |
@@ -105,7 +106,8 @@ AUD = Auditor · VIEW = Viewer
 | ai.execute | ✓ | | ✓ | ✓ | ✓ | ✓ | ✓ | | | |
 | ai.manage | ✓ | ✓ | | | | | | | | |
 | orchestrator.manage | ✓ | | ✓ | | ✓ | | | | | |
-| agents.manage | ✓ | ✓ | ✓ | | | | | | | |
+| agents.manage | ✓ | ✓ | | | | | | ✓ | | |
+| ai.settings | ✓ | ✓ | | | | | | ✓ | | |
 | operations.manage | ✓ | | ✓ | | | | | ✓ | | |
 | skills.read | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | | |
 | skills.create | ✓ | | | | | | | ✓ | | |
@@ -156,7 +158,7 @@ set only**:
 `users.manage` · `roles.manage` · `settings.manage` · `integrations.create` ·
 `integrations.update` · `integrations.delete` · `ai.manage` · `skills.create` ·
 `skills.update` · `skills.manage` · `detection.manage` · `detection.approve` · `detection.approve_own` · `playbooks.manage` ·
-`agents.manage` · `operations.manage` ·
+`agents.manage` · `ai.settings` · `operations.manage` ·
 `response.approve` · `response.approve_own` · `response.execute`
 
 *Why a subset?* A first implementation applied the ceiling to *all*

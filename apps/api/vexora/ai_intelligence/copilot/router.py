@@ -15,13 +15,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from vexora.ai_intelligence.copilot import service
 from vexora.ai_intelligence.copilot.models import CopilotConversation, CopilotMessage
 from vexora.api.errors import NotFound, RateLimited
-from vexora.core.identity.deps import AuthContext, require_permission
+from vexora.core.identity.deps import AuthContext, require_any_permission, require_permission
 from vexora.db.base import utcnow
 from vexora.db.session import get_db
 
 router = APIRouter(prefix="/copilot", tags=["copilot"])
 DB = Annotated[AsyncSession, Depends(get_db)]
 AI = require_permission("ai.execute")
+# The agent team is configured in AI Settings: readable with either permission.
+TEAM = require_any_permission("ai.execute", "ai.settings")
 
 
 def _conv(c: CopilotConversation) -> dict[str, Any]:
@@ -183,7 +185,7 @@ class SkillsIn(BaseModel):
 
 
 @router.get("/agents")
-async def agents(db: DB, auth: AuthContext = Depends(AI)) -> dict[str, Any]:
+async def agents(db: DB, auth: AuthContext = Depends(TEAM)) -> dict[str, Any]:
     """The SOC agent team: escalation chain, effective settings and 7-day activity."""
     from datetime import timedelta
 
@@ -266,7 +268,7 @@ async def agents(db: DB, auth: AuthContext = Depends(AI)) -> dict[str, Any]:
 
 
 @router.get("/agents/tools")
-async def agent_tools(db: DB, auth: AuthContext = Depends(AI)) -> list[dict[str, Any]]:
+async def agent_tools(db: DB, auth: AuthContext = Depends(TEAM)) -> list[dict[str, Any]]:
     return await _catalog(db)
 
 
@@ -292,7 +294,7 @@ async def update_agent(
     key: str,
     body: ProfileIn,
     db: DB,
-    auth: AuthContext = Depends(require_permission("ai.manage")),
+    auth: AuthContext = Depends(require_any_permission("ai.settings", "ai.manage")),
 ) -> dict[str, Any]:
     from vexora.ai_intelligence.copilot import agent as ag
     from vexora.ai_intelligence.copilot.models import CopilotAgentProfile
@@ -345,7 +347,7 @@ async def update_agent(
 
 
 @router.get("/agents/{key}/skills")
-async def agent_skills(key: str, db: DB, auth: AuthContext = Depends(AI)) -> list[dict[str, Any]]:
+async def agent_skills(key: str, db: DB, auth: AuthContext = Depends(TEAM)) -> list[dict[str, Any]]:
     """Instruction skills (SKILL.md methodology) and whether this agent applies them."""
     from vexora.ai_intelligence.copilot import agent as ag
     from vexora.ai_intelligence.skills.guidance import INSTRUCTION_SOURCES

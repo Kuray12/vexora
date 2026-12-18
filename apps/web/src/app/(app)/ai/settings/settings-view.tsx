@@ -13,7 +13,7 @@ import { MarketplaceView } from "../marketplace/marketplace-view"
 import { SkillsView } from "../skills/skills-view"
 
 const TABS = [
-  { key: "hub", label: "Agent Hub", icon: Users, anyOf: ["ai.execute"], view: HubView },
+  { key: "hub", label: "Agent Hub", icon: Users, anyOf: ["ai.settings"], view: HubView },
   { key: "workforce", label: "Agent Workforce", icon: Bot, anyOf: ["ai.read"], view: AgentsView },
   { key: "skills", label: "AI Skills", icon: Boxes, anyOf: ["skills.read"], view: SkillsView },
   { key: "marketplace", label: "Skill Marketplace", icon: Store, anyOf: ["skills.read"], view: MarketplaceView },
@@ -25,13 +25,14 @@ export function AISettingsView() {
   const router = useRouter()
   const pathname = usePathname()
   const params = useSearchParams()
-  const tabs = TABS.filter((t) => t.anyOf.some((p) => can(p)))
+  // AI configuration is for Super Admin, Administrator and Security Engineer (ai.settings).
+  const tabs = can("ai.settings") ? TABS.filter((t) => t.anyOf.some((p) => can(p))) : []
   const tab = tabs.find((t) => t.key === params.get("tab"))?.key ?? tabs[0]?.key
   const go = (key: string) => {
     const q = new URLSearchParams({ tab: key })
     router.replace(`${pathname}?${q}`, { scroll: false })
   }
-  if (!tab) return <PageHeader title="AI Settings" description="You do not have access to any AI settings." />
+  if (!tab) return <PageHeader title="AI Settings" description="AI settings are available to Super Admin, Administrator and Security Engineer." />
   return (
     <>
       <PageHeader title="AI Settings"

@@ -14,14 +14,14 @@ from vexora.ai_intelligence.knowledge import service
 from vexora.ai_intelligence.knowledge.models import KnowledgeChunk, KnowledgeDoc
 from vexora.api.errors import NotFound, ValidationFailed
 from vexora.core.audit import service as audit
-from vexora.core.identity.deps import AuthContext, require_permission
+from vexora.core.identity.deps import AuthContext, require_any_permission, require_permission
 from vexora.db.base import utcnow
 from vexora.db.session import get_db
 
 router = APIRouter(prefix="/knowledge", tags=["knowledge"])
 DB = Annotated[AsyncSession, Depends(get_db)]
 READ = require_permission(service.KB_READ)
-MANAGE = require_permission("ai.manage")
+MANAGE = require_any_permission("ai.settings", "ai.manage")
 MAX_UPLOAD = 15_000_000
 
 
